@@ -5739,6 +5739,9 @@ class SaveManager:
 class BossFight:
     """Final boss: El Senor del Espectro - 4-phase corporate exec fight."""
 
+    # El doble salto desde la azotea (y=652) llega a y=394; el pisotón exige y < boss_y - 50
+    BASE_Y = 500
+
     def __init__(self):
         self.active = False
         self.phase = 1
@@ -5747,7 +5750,7 @@ class BossFight:
         self.max_health = 100.0
         self.phase_health = [25.0, 25.0, 25.0, 25.0]
         self.boss_x = WIDTH - 200.0
-        self.boss_y = 400.0
+        self.boss_y = float(self.BASE_Y)
         self.boss_vx = 0.0
         self.boss_vy = 0.0
         self.attack_timer = 0.0
@@ -5780,8 +5783,9 @@ class BossFight:
         self.controls_swapped = False
         self.phase_transition = False
         self.boss_x = float(WIDTH - 200)
-        self.boss_y = 400.0
+        self.boss_y = float(self.BASE_Y)
         self.attack_timer = 2.0
+        self.antennas_to_install = []
 
     def _spawn_fine_projectile(self):
         px = self.boss_x - 20
@@ -5812,7 +5816,7 @@ class BossFight:
             return
         self.briefcase_glow += dt * 3
         self.move_phase += dt * 2
-        self.boss_y = 400 + math.sin(self.move_phase) * 40
+        self.boss_y = self.BASE_Y + math.sin(self.move_phase) * 40
         self.boss_x = WIDTH - 200 + math.sin(self.move_phase * 0.7) * 60
         if self.phase_transition:
             self.transition_timer -= dt
@@ -5938,8 +5942,7 @@ class BossFight:
             flash_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             pygame.draw.rect(flash_surf, (255, 255, 255, self.flash_effect * 15), (0, 0, WIDTH, HEIGHT))
             surface.blit(flash_surf, (0, 0))
-        bsx = int(self.boss_x)
-        bsy = int(self.boss_y)
+        bsx, bsy = camera.world_to_screen(self.boss_x, self.boss_y)
         suit_color = (40, 40, 60)
         shirt_color = (220, 220, 230)
         skin_color = (210, 180, 140)
@@ -5962,20 +5965,20 @@ class BossFight:
         pygame.draw.rect(surface, bc_color, (bsx + 25, bsy - 40, 18, 14), border_radius=2)
         pygame.draw.rect(surface, (255, 255, 200), (bsx + 25, bsy - 40, 18, 14), 2, border_radius=2)
         for proj in self.projectiles:
-            px, py = int(proj["x"]), int(proj["y"])
+            px, py = camera.world_to_screen(proj["x"], proj["y"])
             pygame.draw.rect(surface, (255, 255, 220), (px - 8, py - 10, 16, 20))
             pygame.draw.rect(surface, (200, 180, 140), (px - 8, py - 10, 16, 20), 1)
             pygame.draw.line(surface, (150, 140, 120), (px - 5, py - 4), (px + 5, py - 4), 1)
             pygame.draw.line(surface, (150, 140, 120), (px - 5, py), (px + 5, py), 1)
             pygame.draw.line(surface, (150, 140, 120), (px - 5, py + 4), (px + 3, py + 4), 1)
         for truck in self.trucks:
-            tx, ty = int(truck["x"]), int(truck["y"])
+            tx, ty = camera.world_to_screen(truck["x"], truck["y"])
             pygame.draw.rect(surface, (200, 30, 30), (tx - 40, ty - 25, 80, 50), border_radius=5)
             pygame.draw.rect(surface, (30, 30, 30), (tx - 40, ty - 25, 80, 50), 2, border_radius=5)
             pygame.draw.circle(surface, (40, 40, 40), (tx - 25, ty + 25), 8)
             pygame.draw.circle(surface, (40, 40, 40), (tx + 25, ty + 25), 8)
         for ant in self.antennas_to_install:
-            ax, ay = int(ant["x"]), int(ant["y"])
+            ax, ay = camera.world_to_screen(ant["x"], ant["y"])
             if ant["installed"]:
                 pygame.draw.line(surface, SIGNAL_GOOD, (ax, ay), (ax, ay - 40), 3)
                 pygame.draw.line(surface, SIGNAL_GOOD, (ax - 8, ay - 35), (ax + 8, ay - 35), 2)
@@ -6081,6 +6084,7 @@ class Game:
         self.level_install_score = 0
         self.signal_level = 0.8
         self.pause_selected = 0
+        self.paused_from = GameState.PLAYING
         self.death_timer = 0.0
         self.exit_zone_rect = None
         self.saved_progression = None  # partida guardada, mientras una nueva no se guarde
@@ -6278,6 +6282,7 @@ class Game:
 
         elif self.state == GameState.PLAYING:
             if key == pygame.K_ESCAPE:
+                self.paused_from = self.state
                 self.state = GameState.PAUSED
                 self.pause_selected = 0
             elif key == pygame.K_h:
@@ -6343,12 +6348,12 @@ class Game:
 
         elif self.state == GameState.PAUSED:
             if key == pygame.K_ESCAPE:
-                self.state = GameState.PLAYING
+                self.state = self.paused_from
             elif key == pygame.K_UP or key == pygame.K_DOWN:
                 self.pause_selected = 1 - self.pause_selected
             elif key == pygame.K_RETURN:
                 if self.pause_selected == 0:
-                    self.state = GameState.PLAYING
+                    self.state = self.paused_from
                 else:
                     self.state = GameState.MAIN_MENU
 
@@ -6381,11 +6386,16 @@ class Game:
 
         elif self.state == GameState.BOSS_FIGHT:
             if key == pygame.K_ESCAPE:
+                self.paused_from = self.state
                 self.state = GameState.PAUSED
                 self.pause_selected = 0
             elif key == pygame.K_e:
                 if self.boss_fight.try_install_antenna(self.player.x, self.player.y):
                     self.particles.emit_signal(self.player.x, self.player.y - 30, SIGNAL_GOOD)
+                else:
+                    self.player.handle_key_down(key, self.current_level.platforms,
+                                                 self.current_level.cables,
+                                                 self.current_level.poles)
             elif self.current_level:
                 self.player.handle_key_down(key, self.current_level.platforms,
                                              self.current_level.cables,
@@ -6407,10 +6417,11 @@ class Game:
                           GameState.LANG_SELECT, GameState.BOOT, GameState.OPTIONS,
                           GameState.HELP, GameState.CUTSCENE):
             self._ensure_music("menu")
+        elif self.state == GameState.BOSS_FIGHT or (
+                self.state == GameState.PAUSED and self.paused_from == GameState.BOSS_FIGHT):
+            self._ensure_music("boss")
         elif self.state in (GameState.PLAYING, GameState.INSTALLING, GameState.PAUSED):
             self._ensure_music("gameplay")
-        elif self.state == GameState.BOSS_FIGHT:
-            self._ensure_music("boss")
         elif self.state in (GameState.CREDITS, GameState.GAME_OVER, GameState.LEVEL_COMPLETE):
             self._ensure_music("menu")
 
@@ -6567,6 +6578,8 @@ class Game:
             self.camera.set_target(self.player.x, self.player.y)
             self.camera.update()
             self.boss_fight.update(dt, self.player)
+            if self.player.y > self.current_level.height + 100:
+                self.player.take_damage(100)
             self.particles.update(dt)
             self.hud.update(dt, self.player.score)
             if self.boss_fight.defeated:
@@ -6614,7 +6627,10 @@ class Game:
             self.install_minigame.draw(surface)
 
         elif self.state == GameState.PAUSED:
-            self._render_gameplay(surface)
+            if self.paused_from == GameState.BOSS_FIGHT:
+                self._render_boss_gameplay(surface)
+            else:
+                self._render_gameplay(surface)
             self._render_pause_overlay(surface)
 
         elif self.state == GameState.LEVEL_COMPLETE:
@@ -6694,6 +6710,10 @@ class Game:
         self.parallax.draw(surface, self.camera)
         for plat in self.current_level.platforms:
             plat.draw(surface, self.camera)
+        for cable in self.current_level.cables:
+            cable.draw(surface, self.camera)
+        for pole in self.current_level.poles:
+            pole.draw(surface, self.camera)
         if self.player:
             self.player.draw(surface, self.camera)
         self.boss_fight.draw(surface, self.camera)
