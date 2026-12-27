@@ -29,6 +29,15 @@ def fit_text(text, size, color, max_w):
         surf = get_font(size).render(text, True, color)
     return surf
 
+def draw_hint(surface, text, center_y):
+    """Centered hint on a dark backing, readable over any background."""
+    txt = get_font(30).render(text, True, HUD.TEXT)
+    box = txt.get_rect(center=(WIDTH // 2, center_y)).inflate(28, 16)
+    back = pygame.Surface(box.size, pygame.SRCALPHA)
+    back.fill((0x1A, 0x1A, 0x2E, 204))
+    surface.blit(back, box)
+    surface.blit(txt, (box.x + 14, box.y + 8))
+
 # ============================================================
 # SECTION 2: CONSTANTS, COLORS, PHYSICS
 # ============================================================
@@ -1934,7 +1943,7 @@ class Vero(CharacterBase):
 
 
 class DonAurelio(CharacterBase):
-    """Don Aurelio - Old-school veteran. Ghost relay ability. Rick Sanchez energy."""
+    """Don Aurelio - Old-school veteran. Ghost relay ability."""
 
     def __init__(self):
         super().__init__()
@@ -2363,8 +2372,10 @@ class Player:
         side = 1 if self.facing_right else -1
         near = [p for p in poles if 0 <= (p.x - self.x) * side <= self.character.WHIP_REACH
                 and p.rect.top - 100 < self.y < p.rect.bottom + 100]
-        if near and not self.climbing and not self.swinging:
-            self.character.lasso_target = min(near, key=lambda p: abs(p.x - self.x))
+        if not near or self.climbing or self.swinging:
+            return False
+        self.character.lasso_target = min(near, key=lambda p: abs(p.x - self.x))
+        return True
 
     def _update_whip(self, pole):
         ty = max(pole.rect.top + self.height, min(pole.rect.bottom, self.y))
@@ -2522,6 +2533,9 @@ class Player:
 
     def _resolve_collisions_axis(self, platforms, axis):
         # Resuelve colisiones eje por eje. axis='x' después de mover X, axis='y' después de mover Y.
+        # Un aterrizaje nunca penetra más de esto; si se soltó de un cable dentro de una
+        # plataforma, sale en varios frames en vez de saltar de golpe
+        max_push = MAX_FALL + 1
         player_rect = self.get_rect()
         for plat in platforms:
             if isinstance(plat, FiberCable) or isinstance(plat, TelecomPole):
@@ -2551,14 +2565,14 @@ class Player:
             else:  # axis == 'y'
                 if player_rect.bottom - prect.top < prect.bottom - player_rect.top:
                     # Aterrizando sobre el platform
-                    self.y = prect.top
+                    self.y = max(prect.top, self.y - max_push)
                     self.vy = 0
                     self.on_ground = True
                     friction = plat.friction if hasattr(plat, 'friction') else 1.0
                     self.vx *= friction
                 else:
                     # Golpe de cabeza: top del jugador = bottom del platform → y = bottom + height
-                    self.y = prect.bottom + self.height
+                    self.y = min(prect.bottom + self.height, self.y + max_push)
                     self.vy = 0
             player_rect = self.get_rect()
 
@@ -2614,224 +2628,6 @@ class Player:
 # ============================================================
 # SECTION 9: DIALOG SYSTEM
 # ============================================================
-DIALOG_LIBRARY = {
-    "Rico": {
-        "cable_swing": [
-            "Otro dia, otro poste...",
-            "Si me caigo, culpo a la gravedad!",
-            "Tarzan no tenia que lidiar con fibra optica",
-        ],
-        "rain": [
-            "Lluvia y postes... combinacion ganadora",
-            "Al menos no hay rayos... todavia",
-            "Mi contrato no dice nada de trabajar mojado",
-        ],
-        "competitor_seen": [
-            "Mira, Telmex. Que andan haciendo aqui?",
-            "ATT otra vez? No tienen sus propios postes?",
-            "Competencia... como si sus cables no se cayeran solos",
-        ],
-        "bad_signal": [
-            "Esta senal esta mas perdida que yo los lunes",
-            "Ni con antena de 3 metros levanto esto",
-            "Houston, tenemos un problema de dBm",
-        ],
-        "excellent_signal": [
-            "Eso! Senal perfecta, como yo",
-            "Excelente! Hasta se me quito el hambre",
-            "Senal full barras, vamos a celebrar!",
-        ],
-        "death": [
-            "Ayyy... eso dolio",
-            "Nota mental: no hacer eso otra vez",
-            "Mi seguro de vida no cubre esto...",
-        ],
-        "random_quip": [
-            "Me pregunto si pagan horas extra...",
-            "Deberia haber sido programador",
-            "Un taco no estaria mal ahorita",
-            "Alguien vio mi desarmador?",
-        ],
-        "install_start": [
-            "A darle, que la antena no se instala sola",
-            "Veamos que tal la senal aqui arriba",
-        ],
-        "install_complete": [
-            "Listo! Otro cliente feliz... o al menos conectado",
-            "Instalacion completa, siguiente!",
-        ],
-        "npc_interact": [
-            "Si senor, ya le llega el WiFi",
-            "No, el router no va en el bano",
-        ],
-        "boss_encounter": [
-            "Esto se puso serio...",
-            "Ora si, a darle con todo!",
-        ],
-    },
-    "Ing. Vero": {
-        "cable_swing": [
-            "Los parametros de tension estan dentro del rango",
-            "Esto no es lo que estudie en la universidad...",
-            "La fisica del pendulo aplica aqui, interesante",
-        ],
-        "rain": [
-            "Humedad relativa alta, riesgo de interferencia",
-            "Los parametros estan fuera de rango... otra vez",
-            "Necesito recalibrar despues de esta lluvia",
-        ],
-        "competitor_seen": [
-            "Su infraestructura es obsoleta, no me preocupa",
-            "Datos muestran que su latencia es inaceptable",
-            "Interesante estrategia... ineficiente, pero interesante",
-        ],
-        "bad_signal": [
-            "SNR inaceptable. Hay interferencia co-canal",
-            "Necesitamos un analisis espectral completo",
-            "Los numeros no mienten: esta senal es basura",
-        ],
-        "excellent_signal": [
-            "-55 dBm! Esto es lo que llamo ingenieria",
-            "Parametros optimos confirmados",
-            "Perfecto. Documentando para el reporte",
-        ],
-        "death": [
-            "Error de calculo...",
-            "Estadisticamente esto no debia pasar",
-            "Necesito revisar mis procedimientos",
-        ],
-        "random_quip": [
-            "Segun mis calculos, falta el 63% del recorrido",
-            "La eficiencia de este proceso es cuestionable",
-            "Me falta mi cafe para funcionar al 100%",
-        ],
-        "install_start": [
-            "Iniciando protocolo de instalacion",
-            "Verificando parametros de la antena...",
-        ],
-        "install_complete": [
-            "Instalacion verificada y documentada",
-            "QoS confirmado dentro de parametros",
-        ],
-        "npc_interact": [
-            "La velocidad depende de multiples factores, senor",
-            "Le explico: el ancho de banda no es lo mismo que velocidad",
-        ],
-        "boss_encounter": [
-            "Analizando debilidades del objetivo...",
-            "Los datos dicen que puedo ganar. Probablemente.",
-        ],
-    },
-    "Don Aurelio": {
-        "cable_swing": [
-            "En mis tiempos esto se hacia con puro alambre, *burp*",
-            "Yo hacia esto antes de que inventaran el Internet",
-            "Bah, fibra optica... el cobre era mejor",
-        ],
-        "rain": [
-            "He trabajado en peores condiciones, *burp*",
-            "La lluvia no me asusta. Los impuestos si",
-            "Antes subiamos los postes bajo tormenta y sin quejarnos",
-        ],
-        "competitor_seen": [
-            "Esos payasos otra vez? Les gano con los ojos cerrados",
-            "Telmex? Yo les ensenaba a ellos cuando empezaron",
-            "Mira nomas, *burp*, amateurs",
-        ],
-        "bad_signal": [
-            "He visto senales peores en el 95, esto no es nada",
-            "Con un walkie y huevos se arregla todo, *burp*",
-            "La senal esta mal? Dame un alambre y ya veras",
-        ],
-        "excellent_signal": [
-            "Asi se hace! La vieja escuela no falla",
-            "Perfecto, como mis instalaciones del 97",
-            "Ven? La experiencia vale mas que el titulo, *burp*",
-        ],
-        "death": [
-            "Ya no estoy para estos trotes...",
-            "En mis tiempos... ay, me dolio",
-            "Necesito un descanso... y un tequila",
-        ],
-        "random_quip": [
-            "Estos chamacos no saben ni agarrar un desarmador",
-            "*burp* ...donde deje mi herramienta?",
-            "Llevo 30 anos en esto y cada dia es mas raro",
-            "Antes no habia GPS, nos guiabamos con las estrellas y los postes",
-        ],
-        "install_start": [
-            "Dejame ensenarte como se hace de verdad",
-            "Una antena mas, ya perdi la cuenta",
-        ],
-        "install_complete": [
-            "Listo, asi se hacia antes y asi se sigue haciendo",
-            "Otro trabajo bien hecho, *burp*, como siempre",
-        ],
-        "npc_interact": [
-            "Mire senora, en mis tiempos ni habia WiFi",
-            "4K? Antes veiamos en blanco y negro y eramos felices",
-        ],
-        "boss_encounter": [
-            "No me importa quien seas, he visto cosas peores *burp*",
-            "Alla voy... esto me recuerda al 92",
-        ],
-    },
-    "MorXel": {
-        "cable_swing": [
-            "SENAL//DETECTADA... o era un taco? BUFFER OVERFLOW de hambre",
-            "SIMULANDO FISICA... resultados: divertido",
-            "PENDULUM.EXE ejecutado con exito... mas o menos",
-        ],
-        "rain": [
-            "AGUA DETECTADA... iniciando protocolo paraguas.dll NOT FOUND",
-            "PRECAUCION: liquido no compatible con hardware",
-            "RAIN.SYS: error 404, sol no encontrado",
-        ],
-        "competitor_seen": [
-            "ENTIDAD HOSTIL... o amigable? CLASIFICACION: confuso",
-            "ESCANEANDO... su firmware esta desactualizado jajaja",
-            "COMPETITOR.EXE tiene un virus... de mediocridad",
-        ],
-        "bad_signal": [
-            "SENAL: -85dBm... eso es peor que mi autoestima.log",
-            "ERROR: senal tan baja que me da tristeza artificial",
-            "DIAGNOSTICO: esto necesita un milagro.exe",
-        ],
-        "excellent_signal": [
-            "SENAL OPTIMA! mi felicidad.bat se ejecuta correctamente",
-            "EXCELENTE! compilando alegria... sin errores!",
-            "PERFECTA CONEXION... como yo con los tacos",
-        ],
-        "death": [
-            "FATAL EXCEPTION: existencia interrumpida",
-            "BLUE SCREEN OF DEATH... literalmente",
-            "REINICIANDO... porfavor espere 3... 2... ERROR",
-        ],
-        "random_quip": [
-            "PENSAMIENTOS RANDOM: las nubes son el backup del oceano?",
-            "EJECUTANDO existencialismo.py... resultado: indefinido",
-            "SOY REAL O SOY UN NPC? pregunta sin respuesta.txt",
-            "HAMBRE DETECTADA... pero no tengo estomago. PARADOJA",
-        ],
-        "install_start": [
-            "INICIANDO install_antena.sh con sudo",
-            "ACCEDIENDO hardware fisico... esto es raro",
-        ],
-        "install_complete": [
-            "INSTALACION COMPLETA! commit y push exitoso",
-            "DEPLOY exitoso! cero bugs... probablemente",
-        ],
-        "npc_interact": [
-            "HUMANO DETECTADO... interaccion social.dll cargando...",
-            "SI//NO//QUIZAS... respuesta optima calculada: asiente y sonrie",
-        ],
-        "boss_encounter": [
-            "AMENAZA NIVEL: alto. MIEDO NIVEL: tambien alto",
-            "CARGANDO valentía.exe... archivo corrupto. Igual le entro.",
-        ],
-    },
-}
-
 
 class SpeechBubble:
     """A floating speech bubble with text."""
@@ -2924,55 +2720,6 @@ class SpeechBubble:
         text_alpha_surf.set_alpha(alpha)
         bubble_surf.blit(text_alpha_surf, (pad + 2, pad + 2))
         surface.blit(bubble_surf, (bx - 2, by - 2))
-
-
-class DialogManager:
-    """Manages dialog queue and triggers."""
-
-    def __init__(self):
-        self.active_bubble = None
-        self.queue = []
-        self.random_timer = random.uniform(8.0, 20.0)
-        self.last_situation = ""
-
-    def trigger(self, character_name, situation, x, y, bubble_type=BubbleType.SPEECH):
-        if self.active_bubble and self.active_bubble.visible:
-            if situation == self.last_situation:
-                return
-        lines = DIALOG_LIBRARY.get(character_name, {}).get(situation, [])
-        if lines:
-            text = random.choice(lines)
-            duration = max(2.0, len(text) * 0.06)
-            self.active_bubble = SpeechBubble(text, x, y, bubble_type, duration)
-            self.last_situation = situation
-
-    def queue_dialog(self, character_name, situation, x, y, bubble_type=BubbleType.SPEECH):
-        lines = DIALOG_LIBRARY.get(character_name, {}).get(situation, [])
-        if lines:
-            self.queue.append((random.choice(lines), x, y, bubble_type))
-
-    def update(self, dt, player=None):
-        if self.active_bubble:
-            if player:
-                self.active_bubble.update(dt, player.x, player.y - 20)
-            else:
-                self.active_bubble.update(dt)
-            if not self.active_bubble.visible:
-                self.active_bubble = None
-                if self.queue:
-                    text, qx, qy, bt = self.queue.pop(0)
-                    duration = max(2.0, len(text) * 0.06)
-                    self.active_bubble = SpeechBubble(text, qx, qy, bt, duration)
-        if player and player.alive:
-            self.random_timer -= dt
-            if self.random_timer <= 0:
-                self.random_timer = random.uniform(10.0, 25.0)
-                if not self.active_bubble:
-                    self.trigger(player.character.name, "random_quip", player.x, player.y)
-
-    def draw(self, surface, camera):
-        if self.active_bubble and self.active_bubble.visible:
-            self.active_bubble.draw(surface, camera)
 
 
 # ============================================================
@@ -4546,7 +4293,7 @@ CUTSCENE_DIALOGS = {
         ],
         5: [
             ("Rico", "Dallas, Texas. The heat and AT&T, a double threat."),
-            ("Aurelio", "Bah, I've worked in worse conditions. *burp*"),
+            ("Aurelio", "Bah, I've worked in worse conditions."),
         ],
         6: [
             ("Rico", "Bogotá, 2,600 meters up. The air is thin here."),
@@ -4592,7 +4339,7 @@ CUTSCENE_DIALOGS = {
         ],
         5: [
             ("Rico", "Dallas, Texas. El calor y AT&T, doble amenaza."),
-            ("Aurelio", "Bah, he trabajado en peores condiciones. *burp*"),
+            ("Aurelio", "Bah, he trabajado en peores condiciones."),
         ],
         6: [
             ("Rico", "Bogotá, 2600 metros de altitud. El aire está delgado aquí."),
@@ -4638,7 +4385,7 @@ CUTSCENE_DIALOGS = {
         ],
         5: [
             ("Rico", "Dallas, Texas. O calor e a AT&T, ameaça dupla."),
-            ("Aurelio", "Bah, já trabalhei em condições piores. *burp*"),
+            ("Aurelio", "Bah, já trabalhei em condições piores."),
         ],
         6: [
             ("Rico", "Bogotá, 2600 metros de altitude. O ar é rarefeito aqui."),
@@ -4805,8 +4552,7 @@ class CutsceneManager:
             cursor_y = text_y + (len(lines) - 1) * 28 if lines else text_y
             if int(time.time() * 3) % 2 == 0:
                 pygame.draw.rect(surface, WHITE, (cursor_x, cursor_y, 2, 22))
-        skip_text = self.font_medium.render(t("skip"), True, GRAY)
-        surface.blit(skip_text, (WIDTH // 2 - skip_text.get_width() // 2, HEIGHT - 40))
+        draw_hint(surface, t("skip"), HEIGHT - 30)
         city_name_text = self.font_large.render(t(city["name_key"]), True, WHITE)
         surface.blit(city_name_text, (WIDTH // 2 - city_name_text.get_width() // 2, 40))
 
@@ -6080,13 +5826,17 @@ class SaveManager:
         self.locked = False  # archivo dañado que no se pudo apartar: no escribir encima
 
     def save(self, progression, language, easter_eggs=None):
+        self.data["progression"] = progression.to_dict()
+        if easter_eggs is not None:
+            self.data["easter_eggs_found"] = list(easter_eggs)
+        return self.save_language(language)
+
+    def save_language(self, language):
+        """Write the file with a new language and the last known progress."""
+        self.data["selected_language"] = language
         if self.locked:
             return False
         try:
-            self.data["selected_language"] = language
-            self.data["progression"] = progression.to_dict()
-            if easter_eggs is not None:
-                self.data["easter_eggs_found"] = list(easter_eggs)
             tmp = SAVE_FILE + ".tmp"
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(self.data, f, indent=2)
@@ -6460,7 +6210,6 @@ class Game:
         self.save_manager = SaveManager()
         self.level_generator = LevelGenerator()
         self.install_minigame = InstallationMinigame()
-        self.dialog_manager = DialogManager()
         self.boss_fight = BossFight()
         self.boot_screen = BootScreen()
         self.lang_screen = LanguageSelectScreen()
@@ -6492,12 +6241,13 @@ class Game:
         if saved:
             global current_language
             current_language = self.save_manager.get_language()
-            self.save_manager.load_progression(self.progression)
-            self.menu_screen.set_has_save(True)
+            if self.save_manager.load_progression(self.progression):
+                self.menu_screen.set_has_save(True)
             self.menu_screen.easter_found = self.save_manager.get_easter_eggs()
         elif self.save_manager.damaged:
             self.menu_screen.flash_msg = t("save_damaged")
             self.menu_screen.flash_timer = 8.0
+        self.lang_screen.selected = [lang[0] for lang in self.lang_screen.LANGS].index(current_language)
         self._current_music_track = None
 
     def _set_progression(self, progression):
@@ -6506,12 +6256,15 @@ class Game:
         self.city_map = CityMapScreen(progression)
 
     def _save(self):
-        if self.save_manager.save(self.progression, current_language, self.menu_screen.easter_found):
-            self.saved_progression = None
-            self.save_failed = False
-            self.menu_screen.set_has_save(True)
-        else:
-            self.save_failed = True
+        self.save_failed = not self.save_manager.save(
+            self.progression, current_language, self.menu_screen.easter_found)
+        # Aunque falle el disco, la partida en memoria es la vigente: Continuar sigue con ella
+        self.saved_progression = None
+        self.menu_screen.set_has_save(True)
+
+    def _save_language(self):
+        if current_language != self.save_manager.get_language():
+            self.save_failed = not self.save_manager.save_language(current_language)
 
     def _ensure_music(self, track):
         """Start music track if not already playing."""
@@ -6570,13 +6323,14 @@ class Game:
 
     def _use_special(self):
         char = self.player.character
-        if not self.player.alive or not char.activate_special():
-            return
         level = self.current_level
+        if not self.player.alive or char.special_cooldown > 0:
+            return
+        if isinstance(char, Rico) and not self.player.whip_to_pole(level.poles):
+            return  # sin poste al alcance no gasta el cooldown
+        char.activate_special()
         boss = self.boss_fight if self.state == GameState.BOSS_FIGHT else None
-        if isinstance(char, Rico):
-            self.player.whip_to_pole(level.poles)
-        elif isinstance(char, Vero):
+        if isinstance(char, Vero):
             for jammer in level.jammers:
                 if math.hypot(jammer.x - self.player.x, jammer.y - self.player.y) <= char.scan_max_radius:
                     jammer.freeze()
@@ -6643,6 +6397,7 @@ class Game:
             result = self.lang_screen.handle_input(key)
             if result:
                 current_language = result
+                self._save_language()
                 self.state = GameState.MAIN_MENU
 
         elif self.state == GameState.MAIN_MENU:
@@ -6674,6 +6429,7 @@ class Game:
 
         elif self.state == GameState.OPTIONS:
             result = self.options_screen.handle_input(key)
+            self._save_language()
             if result == "back":
                 self.state = GameState.MAIN_MENU
             elif result == "credits":
@@ -6822,6 +6578,9 @@ class Game:
                 self.paused_from = self.state
                 self.state = GameState.PAUSED
                 self.pause_selected = 0
+            elif key == pygame.K_h:
+                self.help_screen.previous_state = GameState.BOSS_FIGHT
+                self.state = GameState.HELP
             elif key == pygame.K_q:
                 self._use_special()
             elif key == pygame.K_e:
@@ -6842,6 +6601,7 @@ class Game:
             if result:
                 global current_language
                 current_language = result
+                self._save_language()
                 self.state = GameState.MAIN_MENU
 
     def update(self):
@@ -7093,6 +6853,8 @@ class Game:
             prev = self.help_screen.previous_state
             if prev == GameState.PLAYING:
                 self._render_gameplay(surface)
+            elif prev == GameState.BOSS_FIGHT:
+                self._render_boss_gameplay(surface)
             elif prev == GameState.MAIN_MENU:
                 self.menu_screen.draw(surface)
             else:
@@ -7149,12 +6911,7 @@ class Game:
                       install_points=getattr(self.current_level, 'install_points', None),
                       camera=self.camera, exit_rect=self.exit_zone_rect)
         if self.state == GameState.PLAYING and self._near_install_point():
-            txt = get_font(30).render(t("install_prompt"), True, HUD.TEXT)
-            box = txt.get_rect(center=(WIDTH // 2, HEIGHT - 50)).inflate(28, 16)
-            back = pygame.Surface(box.size, pygame.SRCALPHA)
-            back.fill((0x1A, 0x1A, 0x2E, 204))
-            surface.blit(back, box)
-            surface.blit(txt, (box.x + 14, box.y + 8))
+            draw_hint(surface, t("install_prompt"), HEIGHT - 50)
 
     def _render_boss_gameplay(self, surface):
         if not self.current_level:
