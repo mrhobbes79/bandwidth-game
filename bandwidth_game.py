@@ -2819,9 +2819,9 @@ class WeatherSystem:
 
 
 class Competitor:
-    """Competitor truck entity (Telmex/ATT/Claro)."""
+    """Competitor truck entity (Tolmox/Big Telco/Escuro/Megacobre, all fictional)."""
 
-    def __init__(self, x, y, brand="Telmex"):
+    def __init__(self, x, y, brand="Tolmox"):
         self.x = float(x)
         self.y = float(y)
         self.brand = brand
@@ -2833,10 +2833,10 @@ class Competitor:
         self.patrol_right = x + 200
         self.flash_timer = 0
         self.blocking = False
-        if brand == "Telmex":
+        if brand == "Tolmox":
             self.color = (0, 80, 180)
             self.accent = (0, 120, 220)
-        elif brand == "ATT":
+        elif brand == "Big Telco":
             self.color = (0, 160, 220)
             self.accent = (0, 200, 255)
         else:
@@ -3171,21 +3171,21 @@ class InstallationMinigame:
 # ============================================================
 NPC_LINES = {
     "EN": [
-        "YouTube won't load in 4K!",
+        "My videos won't load in 4K!",
         "Can you come right now? It's 11:47 pm",
-        "My neighbor gets better signal, I saw it on Facebook",
+        "My neighbor gets better signal, I saw it on social media",
         "Does the WiFi reach the bathroom? It's important",
         "I used to pay less and had... well, the same, but I complain anyway",
         "When is fiber coming? I've been asking for 3 years",
-        "My son says he needs 1 Gbps for Fortnite",
+        "My son says he needs 1 Gbps for his video games",
         "That antenna doesn't cause cancer, right?",
-        "My Zoom drops every 5 minutes!",
+        "My video calls drop every 5 minutes!",
         "I want 100 megs but at the 10 meg price",
         "My router restarts by itself at 3 am",
         "Why does the Internet slow down when it rains?",
         "Can you put the antenna out of sight? It's kind of ugly",
         "My brother-in-law says antennas scare the pigeons away",
-        "Netflix says my connection is slow, is it?",
+        "My movie app says my connection is slow, is it?",
         "My neighbor steals my WiFi, can you lock it?",
         "Why don't I get 100 megs on WiFi if my plan is 100?",
         "Hey, what if I wrap the router in foil?",
@@ -3198,21 +3198,21 @@ NPC_LINES = {
         "I want Internet with no cables, no antenna and no bill",
     ],
     "ES": [
-        "¡YouTube no carga en 4K!",
+        "¡Los videos no cargan en 4K!",
         "¿Puede venir ahorita? Son las 11:47 pm",
-        "Mi vecino tiene mejor señal, lo vi en Facebook",
+        "Mi vecino tiene mejor señal, lo vi en redes",
         "¿El WiFi llega al baño? Es importante",
         "Antes pagaba menos y tenía... bueno, lo mismo, pero me quejo igual",
         "¿Cuándo van a poner fibra? Llevo 3 años preguntando",
-        "Mi hijo dice que necesita 1 Gbps para Fortnite",
+        "Mi hijo dice que necesita 1 Gbps para sus videojuegos",
         "La antena esa no da cáncer, ¿verdad?",
-        "¡Se me cae el Zoom cada 5 minutos!",
+        "¡Se me cae la videollamada cada 5 minutos!",
         "Quiero velocidad de 100 megas pero pagar plan de 10",
         "Mi router se reinicia solo a las 3 am",
         "¿Por qué el Internet se pone lento cuando llueve?",
         "¿Pueden poner la antena donde no se vea? Es que es fea",
         "Mi cuñado dice que las antenas espantan a las palomas",
-        "Netflix dice que mi conexión es lenta, ¿será?",
+        "Mi app de películas dice que mi conexión es lenta, ¿será?",
         "El vecino se roba mi WiFi, ¿pueden ponerle seguridad?",
         "¿Por qué no me llegan los 100 megas por WiFi si mi plan es de 100?",
         "Oiga, ¿y si pongo papel aluminio en el router?",
@@ -3225,21 +3225,21 @@ NPC_LINES = {
         "Quiero Internet sin cables, sin antena y sin pagar",
     ],
     "PT": [
-        "O YouTube não carrega em 4K!",
+        "Os vídeos não carregam em 4K!",
         "Pode vir agora? São 11:47 da noite",
-        "Meu vizinho tem sinal melhor, vi no Facebook",
+        "Meu vizinho tem sinal melhor, vi nas redes",
         "O WiFi chega no banheiro? É importante",
         "Antes eu pagava menos e tinha... bom, o mesmo, mas reclamo igual",
         "Quando vão colocar fibra? Pergunto há 3 anos",
-        "Meu filho diz que precisa de 1 Gbps para o Fortnite",
+        "Meu filho diz que precisa de 1 Gbps para os jogos dele",
         "Essa antena não dá câncer, né?",
-        "Meu Zoom cai a cada 5 minutos!",
+        "Minha chamada de vídeo cai a cada 5 minutos!",
         "Quero 100 megas pagando o plano de 10",
         "Meu roteador reinicia sozinho às 3 da manhã",
         "Por que a Internet fica lenta quando chove?",
         "Dá para esconder a antena? É que ela é feia",
         "Meu cunhado diz que as antenas espantam os pombos",
-        "A Netflix diz que minha conexão é lenta, será?",
+        "Meu app de filmes diz que minha conexão é lenta, será?",
         "O vizinho rouba meu WiFi, dá para pôr segurança?",
         "Por que não chegam 100 megas no WiFi se meu plano é de 100?",
         "Ei, e se eu puser papel-alumínio no roteador?",
@@ -3404,7 +3404,7 @@ CITY_DATA = {
         "sky_bot": (255, 200, 150),
         "building_colors": [(180, 170, 160), (160, 155, 145), (140, 135, 128)],
         "weather": {"heat": True, "rain": 0.0, "wind": 0.5},
-        "competitor": "Telmex",
+        "competitor": "Tolmox",
         "special": "heat",
         "level_width": 3200,
         "time_limit": 180,
@@ -3418,7 +3418,7 @@ CITY_DATA = {
         "sky_bot": (200, 195, 185),
         "building_colors": [(170, 165, 155), (150, 148, 140), (130, 125, 120)],
         "weather": {"heat": False, "rain": 0.4, "wind": 0.3},
-        "competitor": "Megacable",
+        "competitor": "Megacobre",
         "special": "smog",
         "level_width": 3600,
         "time_limit": 180,
@@ -3432,7 +3432,7 @@ CITY_DATA = {
         "sky_bot": (200, 220, 240),
         "building_colors": [(190, 180, 160), (175, 165, 145), (160, 150, 135)],
         "weather": {"heat": True, "rain": 0.2, "wind": 0.4},
-        "competitor": "Telmex",
+        "competitor": "Tolmox",
         "special": "drones",
         "level_width": 3600,
         "time_limit": 170,
@@ -3446,7 +3446,7 @@ CITY_DATA = {
         "sky_bot": (140, 230, 200),
         "building_colors": [(200, 190, 170), (180, 175, 155), (220, 210, 190)],
         "weather": {"heat": True, "rain": 0.6, "wind": 0.6},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "vertical",
         "level_width": 3800,
         "time_limit": 170,
@@ -3460,7 +3460,7 @@ CITY_DATA = {
         "sky_bot": (190, 185, 175),
         "building_colors": [(160, 160, 165), (140, 140, 148), (120, 120, 130)],
         "weather": {"heat": False, "rain": 0.3, "wind": 0.3},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "skyscrapers",
         "level_width": 4000,
         "time_limit": 160,
@@ -3474,7 +3474,7 @@ CITY_DATA = {
         "sky_bot": (240, 200, 160),
         "building_colors": [(190, 185, 175), (170, 168, 160), (210, 200, 185)],
         "weather": {"heat": True, "rain": 0.1, "wind": 0.8},
-        "competitor": "ATT",
+        "competitor": "Big Telco",
         "special": "heat",
         "level_width": 4000,
         "time_limit": 160,
@@ -3488,7 +3488,7 @@ CITY_DATA = {
         "sky_bot": (160, 180, 200),
         "building_colors": [(175, 170, 160), (155, 150, 140), (195, 185, 170)],
         "weather": {"heat": False, "rain": 0.5, "wind": 0.4},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "altitude",
         "level_width": 4200,
         "time_limit": 150,
@@ -3502,7 +3502,7 @@ CITY_DATA = {
         "sky_bot": (200, 210, 230),
         "building_colors": [(185, 180, 170), (165, 160, 152), (200, 195, 185)],
         "weather": {"heat": False, "rain": 0.2, "wind": 1.2},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "wind",
         "level_width": 4200,
         "time_limit": 150,
@@ -3516,7 +3516,7 @@ CITY_DATA = {
         "sky_bot": (180, 240, 255),
         "building_colors": [(220, 215, 205), (200, 200, 195), (240, 235, 225)],
         "weather": {"heat": True, "rain": 0.3, "wind": 0.6},
-        "competitor": "ATT",
+        "competitor": "Big Telco",
         "special": "hurricane",
         "level_width": 4500,
         "time_limit": 140,
@@ -3530,7 +3530,7 @@ CITY_DATA = {
         "sky_bot": (80, 40, 100),
         "building_colors": [(100, 95, 110), (80, 75, 90), (60, 55, 70)],
         "weather": {"heat": True, "rain": 0.7, "wind": 1.5},
-        "competitor": "Telmex",
+        "competitor": "Tolmox",
         "special": "all",
         "level_width": 5000,
         "time_limit": 120,
@@ -4271,11 +4271,11 @@ CUTSCENE_DIALOGS = {
     "EN": {
         0: [
             ("Rico", "Monterrey... 40 degrees and rising. Time to install antennas."),
-            ("Rico", "The Telmex crew is already around. We have to be quick."),
+            ("Rico", "The Tolmox crew is already around. We have to be quick."),
         ],
         1: [
             ("Rico", "Mexico City. Smog, traffic and impatient customers."),
-            ("Vero", "My data says Megacable rules this area. Time to change that."),
+            ("Vero", "My data says Megacobre rules this area. Time to change that."),
         ],
         2: [
             ("Rico", "Guadalajara! Land of tequila and... surveillance drones?"),
@@ -4284,15 +4284,15 @@ CUTSCENE_DIALOGS = {
         3: [
             ("Rico", "Rio de Janeiro! Vertical installs up in the favelas."),
             ("Rico", "Tropical rain won't stop us."),
-            ("Vero", "Watch out for Claro, they are strong here."),
+            ("Vero", "Watch out for Escuro, they are strong here."),
         ],
         4: [
             ("Rico", "São Paulo, the city that never sleeps. Skyscrapers as far as you can see."),
-            ("Vero", "Intel says Claro has a regional boss on level 15."),
+            ("Vero", "My sources say Escuro has a regional boss on level 15."),
             ("Rico", "All right, let's do it."),
         ],
         5: [
-            ("Rico", "Dallas, Texas. The heat and AT&T, a double threat."),
+            ("Rico", "Dallas, Texas. The heat and Big Telco, a double challenge."),
             ("Aurelio", "Bah, I've worked in worse conditions."),
         ],
         6: [
@@ -4317,11 +4317,11 @@ CUTSCENE_DIALOGS = {
     "ES": {
         0: [
             ("Rico", "Monterrey... 40 grados y subiendo. Hora de instalar antenas."),
-            ("Rico", "Los de Telmex ya andan por aquí. Hay que ser rápidos."),
+            ("Rico", "Los de Tolmox ya andan por aquí. Hay que ser rápidos."),
         ],
         1: [
             ("Rico", "Ciudad de México. Smog, tráfico y clientes impacientes."),
-            ("Vero", "Según mis datos, Megacable domina esta zona. Hora de cambiar eso."),
+            ("Vero", "Según mis datos, Megacobre domina esta zona. Hora de cambiar eso."),
         ],
         2: [
             ("Rico", "¡Guadalajara! Tierra del tequila y... ¿drones de vigilancia?"),
@@ -4330,15 +4330,15 @@ CUTSCENE_DIALOGS = {
         3: [
             ("Rico", "¡Río de Janeiro! Instalaciones verticales en las favelas."),
             ("Rico", "La lluvia tropical no nos detiene."),
-            ("Vero", "Cuidado con Claro, son fuertes aquí."),
+            ("Vero", "Cuidado con Escuro, son fuertes aquí."),
         ],
         4: [
             ("Rico", "São Paulo, la ciudad que nunca duerme. Rascacielos hasta donde alcanza la vista."),
-            ("Vero", "Intel dice que Claro tiene un jefe regional en el nivel 15."),
+            ("Vero", "Mis fuentes dicen que Escuro tiene un jefe regional en el nivel 15."),
             ("Rico", "Pues va, a darle."),
         ],
         5: [
-            ("Rico", "Dallas, Texas. El calor y AT&T, doble amenaza."),
+            ("Rico", "Dallas, Texas. El calor y Big Telco, doble reto."),
             ("Aurelio", "Bah, he trabajado en peores condiciones."),
         ],
         6: [
@@ -4363,11 +4363,11 @@ CUTSCENE_DIALOGS = {
     "PT": {
         0: [
             ("Rico", "Monterrey... 40 graus e subindo. Hora de instalar antenas."),
-            ("Rico", "O pessoal da Telmex já está por aqui. Temos que ser rápidos."),
+            ("Rico", "O pessoal da Tolmox já está por aqui. Temos que ser rápidos."),
         ],
         1: [
             ("Rico", "Cidade do México. Poluição, trânsito e clientes impacientes."),
-            ("Vero", "Segundo meus dados, a Megacable domina esta área. Hora de mudar isso."),
+            ("Vero", "Segundo meus dados, a Megacobre domina esta área. Hora de mudar isso."),
         ],
         2: [
             ("Rico", "Guadalajara! Terra da tequila e... drones de vigilância?"),
@@ -4376,15 +4376,15 @@ CUTSCENE_DIALOGS = {
         3: [
             ("Rico", "Rio de Janeiro! Instalações verticais nas favelas."),
             ("Rico", "A chuva tropical não nos detém."),
-            ("Vero", "Cuidado com a Claro, eles são fortes aqui."),
+            ("Vero", "Cuidado com a Escuro, eles são fortes aqui."),
         ],
         4: [
             ("Rico", "São Paulo, a cidade que nunca dorme. Arranha-céus até onde a vista alcança."),
-            ("Vero", "A inteligência diz que a Claro tem um chefe regional no nível 15."),
+            ("Vero", "Minhas fontes dizem que a Escuro tem um chefe regional no nível 15."),
             ("Rico", "Então vamos nessa."),
         ],
         5: [
-            ("Rico", "Dallas, Texas. O calor e a AT&T, ameaça dupla."),
+            ("Rico", "Dallas, Texas. O calor e a Big Telco, desafio duplo."),
             ("Aurelio", "Bah, já trabalhei em condições piores."),
         ],
         6: [
