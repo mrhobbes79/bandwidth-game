@@ -21,6 +21,14 @@ def get_font(size: int) -> "pygame.font.Font":
         _FONT_CACHE[size] = f
     return f
 
+def fit_text(text, size, color, max_w):
+    """Render text, shrinking the font until it fits in max_w."""
+    surf = get_font(size).render(text, True, color)
+    while surf.get_width() > max_w and size > 12:
+        size -= 1
+        surf = get_font(size).render(text, True, color)
+    return surf
+
 # ============================================================
 # SECTION 2: CONSTANTS, COLORS, PHYSICS
 # ============================================================
@@ -130,6 +138,8 @@ class BubbleType(Enum):
 STRINGS = {
     "EN": {
         "title": "BAND//WIDTH",
+        "confirm_new": "Starting over erases your progress. ENTER: confirm  |  other key: cancel",
+        "save_damaged": "Your save file was damaged. It was set aside as a .bak copy.",
         "start": "NEW GAME",
         "continue_game": "CONTINUE",
         "select_char": "SELECT CHARACTER",
@@ -213,6 +223,8 @@ STRINGS = {
     },
     "ES": {
         "title": "BAND//WIDTH",
+        "confirm_new": "Empezar de nuevo borra tu progreso. ENTER: confirmar  |  otra tecla: cancelar",
+        "save_damaged": "Tu partida guardada estaba dañada. Se apartó como copia .bak.",
         "start": "NUEVO JUEGO",
         "continue_game": "CONTINUAR",
         "select_char": "ELEGIR PERSONAJE",
@@ -296,6 +308,8 @@ STRINGS = {
     },
     "PT": {
         "title": "BAND//WIDTH",
+        "confirm_new": "Recomeçar apaga seu progresso. ENTER: confirmar  |  outra tecla: cancelar",
+        "save_damaged": "Seu jogo salvo estava danificado. Foi guardado como cópia .bak.",
         "start": "NOVO JOGO",
         "continue_game": "CONTINUAR",
         "select_char": "ESCOLHER PERSONAGEM",
@@ -4612,14 +4626,21 @@ class ProgressionManager:
         }
 
     def from_dict(self, data):
-        self.unlocked_characters = data.get("unlocked_characters", ["Rico"])
-        self.completed_levels = {int(k): v for k, v in data.get("completed_levels", {}).items()}
-        self.hi_scores = {int(k): v for k, v in data.get("hi_scores", {}).items()}
-        self.achievements = data.get("achievements", {k: 0 for k in ACHIEVEMENTS})
-        self.achieved = set(data.get("achieved", []))
-        self.total_jammers = data.get("total_jammers", 0)
-        self.total_cables = data.get("total_cables", 0)
-        self.excellent_streak = data.get("excellent_streak", 0)
+        # Campo ausente = valor inicial; campo con tipo o rango imposible = excepción
+        def levels(key):
+            out = {int(k): int(v) for k, v in data.get(key, {}).items()}
+            if any(not 1 <= k <= 30 for k in out):
+                raise ValueError(key)
+            return out
+        self.unlocked_characters = [c for c in CHARACTER_CLASSES
+                                    if c == "Rico" or c in data.get("unlocked_characters", [])]
+        self.completed_levels = levels("completed_levels")
+        self.hi_scores = levels("hi_scores")
+        self.achievements = {k: int(data.get("achievements", {}).get(k, 0)) for k in ACHIEVEMENTS}
+        self.achieved = set(data.get("achieved", [])) & set(ACHIEVEMENTS)
+        self.total_jammers = int(data.get("total_jammers", 0))
+        self.total_cables = int(data.get("total_cables", 0))
+        self.excellent_streak = int(data.get("excellent_streak", 0))
 
 
 # ============================================================
@@ -4779,6 +4800,7 @@ class MainMenuScreen:
         self.flash_timer = 0.0
         self.flash_msg = ""
         self.has_save = False
+        self.confirm_new = False
 
     def set_has_save(self, val):
         self.has_save = val
@@ -4786,11 +4808,15 @@ class MainMenuScreen:
             self.options = ["continue_game", "start", "select_char", "options", "quit"]
 
     def handle_input(self, key):
+        confirmed, self.confirm_new = self.confirm_new, False  # cualquier otra tecla cancela
         if key == pygame.K_UP:
             self.selected = (self.selected - 1) % len(self.options)
         elif key == pygame.K_DOWN:
             self.selected = (self.selected + 1) % len(self.options)
         elif key == pygame.K_RETURN:
+            if self.options[self.selected] == "start" and self.has_save and not confirmed:
+                self.confirm_new = True
+                return None
             return self.options[self.selected]
         else:
             char = pygame.key.name(key).upper()
@@ -4881,8 +4907,9 @@ class MainMenuScreen:
             else:
                 opt_surf = self.font_option.render(opt_text, True, GRAY)
             surface.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy))
-        if self.flash_timer > 0:
-            flash_surf = self.font_option.render(self.flash_msg, True, YELLOW)
+        if self.confirm_new or self.flash_timer > 0:
+            msg = t("confirm_new") if self.confirm_new else self.flash_msg
+            flash_surf = fit_text(msg, 40, YELLOW, WIDTH - 40)
             surface.blit(flash_surf, (WIDTH // 2 - flash_surf.get_width() // 2, HEIGHT - 80))
 
 
@@ -5650,31 +5677,47 @@ class SaveManager:
             "selected_language": "ES",
             "easter_eggs_found": [],
         }
+        self.damaged = False
+        self.locked = False  # archivo dañado que no se pudo apartar: no escribir encima
 
     def save(self, progression, language, easter_eggs=None):
+        if self.locked:
+            return False
         try:
             self.data["selected_language"] = language
             self.data["progression"] = progression.to_dict()
-            if easter_eggs:
+            if easter_eggs is not None:
                 self.data["easter_eggs_found"] = list(easter_eggs)
-            with open(SAVE_FILE, 'w') as f:
+            tmp = SAVE_FILE + ".tmp"
+            with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(self.data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, SAVE_FILE)
             return True
         except Exception:
             return False
 
     def load(self):
-        try:
-            if not os.path.exists(SAVE_FILE):
-                return None
-            with open(SAVE_FILE, 'r') as f:
-                self.data = json.load(f)
-            return self.data
-        except Exception:
+        if not os.path.exists(SAVE_FILE):
             return None
-
-    def has_save(self):
-        return os.path.exists(SAVE_FILE)
+        try:
+            with open(SAVE_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if data.get("selected_language", "ES") not in STRINGS:
+                data["selected_language"] = "ES"
+            set(data.get("easter_eggs_found", []))
+            ProgressionManager().from_dict(data.get("progression", {}))  # lanza si está dañado
+        except Exception:
+            # Apartarlo intacto: el siguiente guardado no debe pisarlo
+            self.damaged = True
+            try:
+                os.replace(SAVE_FILE, SAVE_FILE + time.strftime(".bak-%Y%m%d-%H%M%S"))
+            except OSError:
+                self.locked = True
+            return None
+        self.data = data
+        return self.data
 
     def get_language(self):
         return self.data.get("selected_language", "ES")
@@ -6040,6 +6083,7 @@ class Game:
         self.pause_selected = 0
         self.death_timer = 0.0
         self.exit_zone_rect = None
+        self.saved_progression = None  # partida guardada, mientras una nueva no se guarde
         saved = self.save_manager.load()
         if saved:
             global current_language
@@ -6047,7 +6091,20 @@ class Game:
             self.save_manager.load_progression(self.progression)
             self.menu_screen.set_has_save(True)
             self.menu_screen.easter_found = self.save_manager.get_easter_eggs()
+        elif self.save_manager.damaged:
+            self.menu_screen.flash_msg = t("save_damaged")
+            self.menu_screen.flash_timer = 8.0
         self._current_music_track = None
+
+    def _set_progression(self, progression):
+        self.progression = progression
+        self.char_select = CharacterSelectScreen(progression)
+        self.city_map = CityMapScreen(progression)
+
+    def _save(self):
+        if self.save_manager.save(self.progression, current_language, self.menu_screen.easter_found):
+            self.saved_progression = None
+            self.menu_screen.set_has_save(True)
 
     def _ensure_music(self, track):
         """Start music track if not already playing."""
@@ -6095,7 +6152,7 @@ class Game:
             under_time=under_time
         )
         self.level_complete_screen.setup(install_score, time_bonus, damage_bonus, stars)
-        self.save_manager.save(self.progression, current_language, self.menu_screen.easter_found)
+        self._save()
         self.state = GameState.LEVEL_COMPLETE
 
     def _compute_signal_level(self):
@@ -6147,11 +6204,15 @@ class Game:
                 return
             result = self.menu_screen.handle_input(key)
             if result == "start":
-                self.progression = ProgressionManager()
-                self.char_select = CharacterSelectScreen(self.progression)
-                self.city_map = CityMapScreen(self.progression)
+                if self.saved_progression is None:
+                    self.saved_progression = self.progression
+                self._set_progression(ProgressionManager())
                 self.state = GameState.CHAR_SELECT
             elif result == "continue_game":
+                if self.saved_progression is not None:
+                    # Partida nueva que nunca llegó a guardarse: recuperar la anterior
+                    self._set_progression(self.saved_progression)
+                    self.saved_progression = None
                 self.state = GameState.CITY_MAP
             elif result == "select_char":
                 self.state = GameState.CHAR_SELECT
@@ -6510,7 +6571,7 @@ class Game:
             self.hud.update(dt, self.player.score)
             if self.boss_fight.defeated:
                 self.progression.complete_level(30, self.player.score + 5000)
-                self.save_manager.save(self.progression, current_language, self.menu_screen.easter_found)
+                self._save()
                 self.credits_screen.reset()
                 self.state = GameState.CREDITS
             if not self.player.alive:
