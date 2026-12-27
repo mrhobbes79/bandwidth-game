@@ -75,3 +75,13 @@ python test_visual.py      # every screen and city draws, platform edges stay re
 ## Credits
 
 © 2026 BAND//WIDTH | Para WISPA, WISPMX & ABRINT
+
+## License
+
+[PolyForm Strict 1.0.0](LICENSE.md). Copyright 2026 Mesquite Tech S.A. de C.V. (Rigel Open Labs).
+
+- Free to play for noncommercial use.
+- No redistribution, no modified versions and no commercial use without written permission.
+- ISPs and event organizers who want to host, brand or show the game: please ask through https://github.com/mrhobbes79.
+
+This license applies from this version on. This is a summary; [LICENSE.md](LICENSE.md) is what counts.
