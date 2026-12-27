@@ -147,4 +147,6 @@ Todo está en el parche. Se puede aplicar entero o por pasos; cada paso deja el 
 
 **Desviación.** El retrato del HUD ahora es el personaje real (antes, una cara genérica de casco azul). El resto del HUD no cambia.
 
+**Tras la revisión de diseño.** La salida es una puerta con letrero, cerrada mientras falten antenas (`exit_door`). La flecha guía dice si lleva a una antena o a la salida. El jefe tiene su barra en la franja del HUD, un aviso de 3 s por fase y el letrero "controles invertidos", también con efectos reducidos. Sus camiones llevan picos porque dañan por arriba. Los vecinos siempre tienen piso y sus ventanas van en la fachada. Las franjas rojas y blancas solo las llevan los camiones, y cada rival tiene su color. `test_visual.py` exige que el 90 % de cada contorno llegue a 3:1 en las 10 ciudades. Los porcentajes de la sección 6 usan un método anterior, que contaba como contorno el borde inferior de la franja medida.
+
 **Pendiente.** El paso 9: probar en una laptop modesta real.
