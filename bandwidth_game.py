@@ -1342,11 +1342,11 @@ class FiberCable:
         vy = self.angular_vel * self.cable_length * -math.sin(self.swing_angle)
         self.attached_player = None
         self.angular_vel = 0.0
-        return (vx * 0.15, vy * 0.15 - 3)
+        return (vx, vy - 3)  # conserva la inercia, con un brinquito
 
     def update(self):
         if self.attached_player is not None:
-            gravity_torque = GRAVITY * math.sin(self.swing_angle) / max(self.cable_length, 1)
+            gravity_torque = -GRAVITY * math.sin(self.swing_angle) / max(self.cable_length, 1)
             self.angular_vel += gravity_torque * 0.5
             self.angular_vel *= 0.995
             self.swing_angle += self.angular_vel
@@ -2447,8 +2447,9 @@ class Player:
             self.y = max(pole_top + self.height, min(pole_bottom, self.y))
 
     def _handle_swing_input(self, keys):
-        if self.current_cable:
-            swing_force = 0.02
+        # Solo se toma impulso en la parte baja del arco: así no se da la vuelta al cable
+        if self.current_cable and abs(self.current_cable.swing_angle) < math.pi / 4:
+            swing_force = 0.002  # menor que la gravedad: balancearse, no girar como hélice
             if keys[pygame.K_LEFT] or keys[pygame.K_a]:
                 self.current_cable.angular_vel -= swing_force
             if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
@@ -3893,10 +3894,10 @@ class LevelGenerator:
         level.bg_color_bot = city["sky_bot"]
         level.spawn_x = 100
         level.spawn_y = 400
-        level.exit_x = level.width - 100
-        level.exit_y = 400
+        level.exit_x = level.width - 40  # más a la izquierda chocaría con otras plataformas
         difficulty = min(1.0, level_num / 30.0)
         ground_y = 650
+        level.exit_y = ground_y  # de pie sobre la última azotea
         level.platforms.append(Rooftop(0, ground_y, 300, 40))
         cursor_x = 300
         platform_idx = 0
@@ -6405,7 +6406,7 @@ class Game:
         self.weather.set_heat(weather_cfg.get("heat", False))
         self.weather.set_wind(weather_cfg.get("wind", 0.0))
         self.exit_zone_rect = pygame.Rect(self.current_level.exit_x - 30,
-                                           self.current_level.spawn_y - 80, 60, 80)
+                                           self.current_level.exit_y - 80, 60, 80)
         self.install_minigame.active = False
         if level_num == 30:
             self.state = GameState.BOSS_FIGHT
