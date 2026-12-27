@@ -172,6 +172,19 @@ STRINGS = {
         "sc_jammer": "Jammer destroyed",
         "options_hint": "LEFT/RIGHT to adjust  |  ENTER to select",
         "boss_name": "THE LORD OF SPECTRUM",
+        "exit": "EXIT",
+        "swapped": "CONTROLS REVERSED",
+        "boss_hint_1": "Stomp him! Dodge the fines",
+        "boss_hint_2": "Armored trucks: dodge them, never stomp",
+        "boss_hint_3": "Interference! He is reversing your controls",
+        "boss_hint_4": "Install the 5 antennas with E",
+        "hp_cable": "Fiber cable: grab it with E and swing",
+        "hp_pole": "Pole: grab it with E, climb up or down",
+        "hp_antenna": "Antenna: press E and lock the signal",
+        "hp_jammer": "Jammer: stomp it 3 times",
+        "hp_truck": "Rival truck: roof +400, sides hurt",
+        "hp_exit": "Exit: opens once every antenna is up",
+        "hp_title": "ON THE ROOFTOPS",
         "phase": "Phase",
         "antennas": "Antennas",
         "desc_rico": "Cable Whip: pulls him to poles",
@@ -303,6 +316,19 @@ STRINGS = {
         "sc_jammer": "Jammer destruido",
         "options_hint": "IZQ/DER para ajustar  |  ENTER para elegir",
         "boss_name": "EL SEÑOR DEL ESPECTRO",
+        "exit": "SALIDA",
+        "swapped": "CONTROLES INVERTIDOS",
+        "boss_hint_1": "¡Písalo! Esquiva las multas",
+        "boss_hint_2": "Camiones blindados: esquívalos, no se pisan",
+        "boss_hint_3": "¡Interferencia! Te invierte los controles",
+        "boss_hint_4": "Instala las 5 antenas con E",
+        "hp_cable": "Cable de fibra: agárralo con E y colúmpiate",
+        "hp_pole": "Poste: agárralo con E y sube o baja",
+        "hp_antenna": "Antena: presiona E y fija la señal",
+        "hp_jammer": "Jammer: písalo 3 veces",
+        "hp_truck": "Camión rival: techo +400, los lados dañan",
+        "hp_exit": "Salida: abre al instalar todas las antenas",
+        "hp_title": "EN LAS AZOTEAS",
         "phase": "Fase",
         "antennas": "Antenas",
         "desc_rico": "Látigo: lo jala a los postes",
@@ -434,6 +460,19 @@ STRINGS = {
         "sc_jammer": "Jammer destruído",
         "options_hint": "ESQ/DIR para ajustar  |  ENTER para escolher",
         "boss_name": "O SENHOR DO ESPECTRO",
+        "exit": "SAÍDA",
+        "swapped": "CONTROLES INVERTIDOS",
+        "boss_hint_1": "Pise nele! Desvie das multas",
+        "boss_hint_2": "Caminhões blindados: desvie, não pise",
+        "boss_hint_3": "Interferência! Ele inverte os controles",
+        "boss_hint_4": "Instale as 5 antenas com E",
+        "hp_cable": "Cabo de fibra: agarre com E e balance",
+        "hp_pole": "Poste: agarre com E e suba ou desça",
+        "hp_antenna": "Antena: aperte E e trave o sinal",
+        "hp_jammer": "Jammer: pise 3 vezes",
+        "hp_truck": "Caminhão rival: teto +400, os lados ferem",
+        "hp_exit": "Saída: abre com todas as antenas",
+        "hp_title": "NOS TELHADOS",
         "phase": "Fase",
         "antennas": "Antenas",
         "desc_rico": "Chicote: puxa até os postes",
@@ -1382,11 +1421,11 @@ def ink_sprite(paint, w, h, light=(1.0, 0.86, 0.66), weight=1.7, out=1, halo=Tru
     pa = pygame.surfarray.pixels_alpha(big)
     ink = _grow(m, SS * weight)
     if halo and CityArt.night() and out == 1:                               # de noche la tinta no recorta: hilo claro por fuera
-        ring = _grow(ink, SS * 1.1)
+        rim = _grow(ink, SS * 1.5)
         px = pygame.surfarray.pixels3d(big)
-        px[ring & ~ink] = (255, 206, 232)
+        px[rim & ~ink] = (255, 232, 244)
         del px
-        ink = ring
+        ink = rim
     pa[:] = np.where(m, alpha, np.where(ink, 255, 0))
     del pa
     return pygame.transform.smoothscale(big, (int(w * out), int(h * out))).convert_alpha()
@@ -1474,6 +1513,14 @@ def _flat(color):
     s = pygame.Surface((WIDTH, HEIGHT)).convert()
     s.fill(color)
     return s
+
+
+def ring(surface, color, pos, r, rim=True):
+    """Anillo de color entre tintas y, por fuera, un filo claro: se lee sobre cielo claro, rosa o nocturno."""
+    if rim:
+        pygame.draw.circle(surface, (255, 240, 246), pos, r + 4, 2)
+    pygame.draw.circle(surface, INK, pos, r + 2, 5)
+    pygame.draw.circle(surface, color, pos, r, 2)
 
 
 def _soft_shadow():
@@ -3544,15 +3591,17 @@ class Competitor:
         del pa
         return s.convert_alpha()
 
-    LIVERIES = ((226, 150, 36), (32, 132, 136), (164, 44, 74))              # inventadas: ningún operador real
+    # Un color por rival, inventado: lejos de los azules, rojos y morados de los operadores reales
+    LIVERIES = {"Tolmox": (118, 140, 58), "Megacobre": (186, 108, 62), "Escuro": (34, 136, 132), "Big Telco": (216, 160, 48)}
 
     @classmethod
     def _van(cls, s, direction, brand):
         """Camioneta de servicio vista de lado; x crece hacia el frente y se espeja."""
-        c = cls.LIVERIES[sum(map(ord, brand)) % 3]
+        armored = brand not in cls.LIVERIES                                 # los del jefe: dañan también por arriba
+        c = (70, 58, 92) if armored else cls.LIVERIES[brand]
         for x in (22, 78):                                                  # horquilla y polea del teleférico
-            PEN._thick(s, (150, 158, 176), PEN._up((x, 50)), PEN._up((50, 12)), 3 * SS)
-        PEN.circle(s, (206, 212, 224), (50, 10), 7)
+            PEN._thick(s, (92, 98, 118), PEN._up((x, 50)), PEN._up((50, 12)), 3 * SS)
+        PEN.circle(s, (112, 118, 138), (50, 10), 7)
         PEN.circle(s, INK, (50, 10), 2.5)
         s = s.subsurface((0, 38 * SS, 100 * SS, 72 * SS))
         fwd = direction > 0
@@ -3563,23 +3612,31 @@ class Competitor:
         PEN.polygon(s, c, P([(52, 24), (66, 26), (76, 42), (79, 46), (79, 60), (52, 60)]))
         PEN.polygon(s, (176, 220, 236), P([(56, 29), (65, 30), (72, 42), (56, 42)]))
         PEN.polygon(s, (236, 248, 252), P([(58, 30), (61, 30), (66, 41), (62, 41)]))
-        PEN.rect(s, (244, 240, 230), (X(4, 46), 29, 46, 16))
-        PEN.rect(s, dark, (X(2, 77), 52, 77, 8))
-        for i in range(6):                                                  # franja de advertencia
-            PEN.polygon(s, (250, 214, 60), P([(4 + i * 8, 60), (8 + i * 8, 60), (11 + i * 8, 53), (7 + i * 8, 53)]))
+        PEN.rect(s, (244, 240, 230), (X(4, 34), 29, 34, 16))
+        PEN.rect(s, (246, 244, 240), (X(2, 77), 52, 77, 8))
+        for i in range(8):                                                  # franja roja y blanca: solo la llevan los camiones
+            PEN.polygon(s, (214, 42, 48), P([(2 + i * 10, 60), (7 + i * 10, 60), (10 + i * 10, 52), (5 + i * 10, 52)]))
+        PEN.polygon(s, INK, P([(47, 27), (38.5, 45), (55.5, 45)]))          # triángulo de peligro
+        PEN.polygon(s, (255, 214, 60), P([(47, 30.5), (41.3, 43.3), (52.7, 43.3)]))
+        PEN.rect(s, INK, (X(46, 2), 34, 2, 5))
+        PEN.rect(s, INK, (X(46, 2), 40.3, 2, 1.8))
         PEN.rect(s, (255, 244, 190), (X(75, 5), 47, 5, 5))
-        for y in (13, 17):                                                  # escalera
-            PEN.rect(s, (198, 204, 212), (X(4, 46), y, 46, 2))
-        for x in range(6, 50, 7):
-            PEN.rect(s, (198, 204, 212), (X(x, 2), 13, 2, 6))
+        if armored:                                                         # picos: aquí no se aterriza
+            for x in range(2, 54, 10):
+                PEN.polygon(s, (255, 92, 92), P([(x, 20), (x + 10, 20), (x + 5, 4)]))
+        else:                                                               # escalera
+            for y in (13, 17):
+                PEN.rect(s, (198, 204, 212), (X(4, 46), y, 46, 2))
+            for x in range(6, 50, 7):
+                PEN.rect(s, (198, 204, 212), (X(x, 2), 13, 2, 6))
         PEN.rect(s, (255, 122, 24), (X(57, 9), 17, 9, 7))
         for x in (16, 64):
             PEN.circle(s, (34, 34, 44), (X(x), 61), 8)
             PEN.circle(s, (158, 164, 176), (X(x), 61), 4)
         txt = get_font(17 * SS).render(brand, True, INK)
-        k = min(1, 43 * SS / txt.get_width())
+        k = min(1, 32 * SS / txt.get_width())
         txt = pygame.transform.smoothscale(txt, (int(txt.get_width() * k), int(txt.get_height() * k)))
-        r = txt.get_rect(center=((X(4, 46) + 23) * SS, 37.5 * SS))
+        r = txt.get_rect(center=((X(4, 34) + 17) * SS, 37.5 * SS))
         s.blit(txt, r)
 
 
@@ -3650,13 +3707,25 @@ class RFJammer:
         if sx < -100 or sx > WIDTH + 100:
             return
         frozen = self.frozen
-        spr = _cached(("jammer", frozen, self.health), lambda: ink_sprite(self._box, 60, 76))
-        surface.blit(spr, (sx - 30, sy - 70))
+        if not frozen:                                                      # alcance real de la interferencia
+            surface.blit(_cached(("jam_range", self.effect_radius), self._range), (sx - self.effect_radius - 2, sy - self.effect_radius - 2))
+        self.draw_box(surface, sx, sy)
         if not frozen:
-            for i in range(3):                                              # anillos: tinta + rojo, se leen sobre cualquier cielo
-                r = 14 + int((self.pulse_phase * 7 + i * 15) % 45)
-                pygame.draw.circle(surface, INK, (sx, sy - 55), r + 1, 4)
-                pygame.draw.circle(surface, (255, 112, 112), (sx, sy - 55), r, 2)
+            radii = [14 + int((self.pulse_phase * 7 + i * 15) % 45) for i in range(3)]
+            for r in radii:                                                 # solo el mayor lleva filo claro: la caja se sigue viendo
+                ring(surface, (255, 96, 100), (sx, sy - 55), r, r == max(radii))
+
+    def draw_box(self, surface, sx, sy):
+        surface.blit(_cached(("jammer", self.frozen, self.health), lambda: ink_sprite(self._box, 60, 76)), (sx - 30, sy - 70))
+
+    def _range(self):
+        r = self.effect_radius
+        s = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+        for i in range(0, 72, 2):
+            a = [(r + 2 + math.cos(k * math.pi / 36) * r, r + 2 + math.sin(k * math.pi / 36) * r) for k in (i, i + 1)]
+            pygame.draw.line(s, (*INK, 130), *a, 4)
+            pygame.draw.line(s, (255, 176, 176, 200), *a, 2)
+        return s.convert_alpha()
 
     def _box(self, s):
         body, dark = ((150, 206, 244), (86, 140, 190)) if self.frozen else ((104, 108, 128), (62, 64, 82))
@@ -3890,6 +3959,7 @@ class NPCClient:
         self.x = x
         self.y = y
         self.in_window = in_window
+        self.window_dy = 0  # la ventana se dibuja en la fachada, bajo la losa
         self.line = random.choice(NPC_LINES[current_language])
         self.skin_color = random.choice([
             (210, 180, 140), (180, 140, 100), (230, 200, 170),
@@ -3947,7 +4017,7 @@ class NPCClient:
         i = 0 if Motion.reduced else int(self.wave_phase / (math.pi / 4)) % 8   # 8 poses de saludo
         if i not in self.poses:
             self.poses[i] = self._pose(i)
-        surface.blit(self.poses[i], (sx - 30, sy - 60))
+        surface.blit(self.poses[i], (sx - 30, sy - 60 + self.window_dy * self.in_window))
 
     def _pose(self, i):
         keep, self.wave_phase = self.wave_phase, i * math.pi / 4
@@ -4232,8 +4302,7 @@ class InstallPoint:
         if not completed:
             pulse = abs(math.sin(now)) * 0.5 + 0.5
             r = int(17 + pulse * 9)
-            for rad, col, wd in ((r + 1, INK, 4), (r, (214, 120, 255), 2)):
-                pygame.draw.circle(surface, col, (sx, sy - 54), rad, wd)
+            ring(surface, (214, 120, 255), (sx, sy - 54), r)
             surface.blit(_cached(("key_e",), cls._keycap), (sx - 14, sy - 118 - int(pulse * 3)))
         else:                                                               # enlace vivo: ondas que suben
             for i in range(3):
@@ -4372,13 +4441,12 @@ class LevelGenerator:
         npc_spacing = level.width / (num_npcs + 1)
         for ni in range(num_npcs):
             nx = int(npc_spacing * (ni + 1))
-            ny = ground_y
-            for p in level.platforms:
-                if p.rect.left <= nx <= p.rect.right:
-                    ny = p.rect.y
-                    break
-            in_win = self.rng.random() < 0.3
+            # la plataforma más cercana (sin gastar azar): en el aire parecían un apoyo
+            home = min(level.platforms, key=lambda p: max(p.rect.left - nx, nx - p.rect.right, 0))
+            nx, ny = max(home.rect.left + 28, min(home.rect.right - 28, nx)), home.rect.top
+            in_win = self.rng.random() < 0.3 and isinstance(home, (Rooftop, WetConcrete))   # ventana solo en fachada
             npc = NPCClient(nx, ny, in_window=in_win)
+            npc.window_dy = home.rect.height + 64
             level.npcs.append(npc)
         return level
 
@@ -4965,7 +5033,8 @@ class HUD:
             self._draw_time(surface, time_remaining)
         self._draw_lives(surface, player.lives)
         self._draw_portrait(surface, player.character)
-        self._draw_city_level(surface, city_name, level_num)
+        if time_remaining is not None:                                      # con el jefe, el centro es de su barra
+            self._draw_city_level(surface, city_name, level_num)
         self._draw_special_cooldown(surface, player.character.special_cooldown,
                                      player.character.special_cooldown_max)
         if install_points and camera is not None:
@@ -4997,7 +5066,9 @@ class HUD:
         ty_screen = near_y - cam_y
         # Solo mostrar la flecha si el objetivo está fuera del viewport visible (~80% del frame)
         margin = 80
-        if margin < tx_screen < WIDTH - margin and margin < ty_screen < HEIGHT - margin:
+        leaving = all(ip.completed for ip in install_points)
+        side = 20 if leaving else margin                                    # la puerta está pegada al borde del nivel
+        if side < tx_screen < WIDTH - side and margin < ty_screen < HEIGHT - margin:
             return
         cx, cy = WIDTH / 2, HEIGHT / 2
         dx = tx_screen - cx
@@ -5005,15 +5076,17 @@ class HUD:
         ang = math.atan2(dy, dx)
         edge_x = cx + math.cos(ang) * (WIDTH / 2 - 60)
         edge_y = max(self.STRIP_H + 30, cy + math.sin(ang) * (HEIGHT / 2 - 60))
-        pulse = 0.7 + 0.3 * math.sin(pygame.time.get_ticks() / 200)
-        color = (int(SIGNAL_GOOD[0] * pulse), int(SIGNAL_GOOD[1] * pulse), int(SIGNAL_GOOD[2] * pulse))
-        pts = [
-            (edge_x + 22 * math.cos(ang), edge_y + 22 * math.sin(ang)),
-            (edge_x + 10 * math.cos(ang + 2.4), edge_y + 10 * math.sin(ang + 2.4)),
-            (edge_x + 5 * math.cos(ang + math.pi), edge_y + 5 * math.sin(ang + math.pi)),
-            (edge_x + 10 * math.cos(ang - 2.4), edge_y + 10 * math.sin(ang - 2.4)),
-        ]
-        pygame.draw.polygon(surface, color, [(int(p[0]), int(p[1])) for p in pts])
+        edge_x, edge_y = max(70, min(WIDTH - 70, edge_x)), max(self.STRIP_H + 60, min(HEIGHT - 60, edge_y))
+        push = 0 if Motion.reduced else 3 * math.sin(pygame.time.get_ticks() / 200)
+        at = lambda r, a: (edge_x + r * math.cos(ang + a), edge_y + r * math.sin(ang + a))
+        for c, g in ((INK, 5), (CREAM, 0)):                                 # punta clara con tinta, y dentro qué hay allá
+            pygame.draw.polygon(surface, c, [at(50 + push + g * 1.5, 0), at(33 + push + g, 0.5 + g * 0.02), at(33 + push + g, -0.5 - g * 0.02)])
+        pygame.draw.circle(surface, INK, (edge_x, edge_y), 31)
+        pygame.draw.circle(surface, SIGNAL_GOOD if leaving else (214, 120, 255), (edge_x, edge_y), 28)
+        pygame.draw.circle(surface, (44, 46, 74), (edge_x, edge_y), 24)
+        icon = _cached(("way_icon", leaving, t("exit")), lambda: pygame.transform.smoothscale(
+            exit_door(True).subsurface((10, 32, 80, 94)) if leaving else mast_art(False, 1).subsurface((8, 2, 48, 82)), (34, 40) if leaving else (24, 41)))
+        surface.blit(icon, icon.get_rect(center=(edge_x, edge_y)))
 
     def _draw_combo(self, surface, combo_count):
         self._init_fonts()
@@ -5057,9 +5130,10 @@ def plate(surface, rect, lip=(112, 116, 146), alpha=230):
     surface.blit(_cached(("plate", rect[2], rect[3], lip, alpha), make), rect[:2])
 
 
-def menu_list(surface, items, selected, x, y, w, step=54, size=36):
+def menu_list(surface, items, selected, x, y, w, step=54, size=36, panel=True):
     """Lista de opciones; la elegida es una banda color fibra con texto de tinta."""
-    plate(surface, (x, y, w, step * len(items) + 16))
+    if panel:
+        plate(surface, (x, y, w, step * len(items) + 16))
     for i, text in enumerate(items):
         oy = y + 10 + i * step
         if i == selected:
@@ -5141,6 +5215,44 @@ def fiber(surface, p, q, thick=12):
     x, y = p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k
     surface.blit(_cached(("fiber_glow",), lambda: _glow(44, (130, 76, 14), 1.8)), (x - 44, y - 44), special_flags=pygame.BLEND_RGB_ADD)
     pygame.draw.circle(surface, WHITE, (x, y), thick // 2)
+
+
+def exit_door(is_open):
+    """Puerta de la azotea con letrero; 100x130 con la base en y=124."""
+    def paint(s):
+        PEN.rect(s, (150, 146, 156), (16, 38, 68, 86))
+        PEN.rect(s, (240, 236, 226) if is_open else (176, 176, 188), (20, 42, 60, 82))
+        PEN.rect(s, INK, (24, 46, 52, 78))
+        if is_open:
+            PEN.rect(s, (255, 226, 150), (27, 49, 46, 75))
+            PEN.polygon(s, (0, 190, 100), [(27, 49), (42, 57), (42, 124), (27, 124)])
+            PEN.circle(s, CREAM, (38, 90), 2)
+            PEN.polygon(s, (232, 190, 110), [(42, 124), (73, 124), (73, 104)])
+        else:
+            PEN.rect(s, (104, 108, 130), (27, 49, 46, 75))
+            PEN.rect(s, (74, 78, 98), (33, 56, 34, 24))
+            PEN.circle(s, CREAM, (67, 90), 2.5)
+        PEN.rect(s, CREAM, (14, 119, 72, 5))                                # umbral claro: separa la puerta de la losa
+        PEN.rect(s, INK, (8, 12, 84, 26))
+        PEN.rect(s, SIGNAL_GOOD if is_open else (150, 154, 176), (10, 14, 80, 22))
+        txt = fit_text(t("exit"), 25 * SS, INK, 72 * SS)
+        s.blit(txt, txt.get_rect(center=(50 * SS, 25.5 * SS)))
+    return _cached(("exit", is_open, t("exit")), lambda: ink_sprite(paint, 100, 130))
+
+
+def swap_icon(surface, x, y, k=1.0):
+    """Dos flechas encontradas: izquierda es derecha."""
+    for dy, d in ((-6, 1), (6, -1)):
+        pts = [(x - 13 * d * k, y + (dy - 2) * k), (x + 3 * d * k, y + (dy - 2) * k), (x + 3 * d * k, y + (dy - 6) * k), (x + 14 * d * k, y + dy * k),
+               (x + 3 * d * k, y + (dy + 6) * k), (x + 3 * d * k, y + (dy + 2) * k), (x - 13 * d * k, y + (dy + 2) * k)]
+        pygame.draw.polygon(surface, INK, pts)
+
+
+def padlock(surface, x, y, color=MUTED):
+    pygame.draw.arc(surface, color, (x - 13, y - 24, 26, 34), 0, math.pi, 5)
+    pygame.draw.rect(surface, color, (x - 18, y - 6, 36, 28), border_radius=4)
+    pygame.draw.circle(surface, INK, (x, y + 5), 4)
+    pygame.draw.rect(surface, INK, (x - 2, y + 6, 4, 9))
 
 
 def mast_art(completed, scale=2.2):
@@ -5680,9 +5792,9 @@ class LanguageSelectScreen:
     """Language selection: English, Espanol, Portugues."""
 
     LANGS = [
-        ("EN", "English", (0, 40, 104), (220, 20, 60), (255, 255, 255)),
-        ("ES", "Español", (0, 100, 60), (206, 17, 38), (255, 255, 255)),
-        ("PT", "Português", (0, 155, 58), (255, 223, 0), (0, 39, 118)),
+        ("EN", "English"),
+        ("ES", "Español"),
+        ("PT", "Português"),
     ]
 
     def __init__(self):
@@ -5712,7 +5824,7 @@ class LanguageSelectScreen:
     def draw(self, surface):
         backdrop(surface, 60)
         headline(surface, t("language_select"), 58, CREAM, WIDTH // 2, 130, 0.5)
-        for i, (code, name, *stripes) in enumerate(self.LANGS):
+        for i, (code, name) in enumerate(self.LANGS):
             rx, ry = WIDTH // 2 - 150, 250 + i * 100
             if i == self.selected:
                 pygame.draw.rect(surface, INK, (rx - 10, ry - 2, 320, 74))
@@ -5721,8 +5833,8 @@ class LanguageSelectScreen:
             else:
                 plate(surface, (rx, ry, 300, 70))
             pygame.draw.rect(surface, INK, (rx + 16, ry + 14, 64, 43))
-            for k, c in enumerate(stripes):
-                pygame.draw.rect(surface, c, (rx + 18, ry + 16 + k * 13, 60, 13))
+            pygame.draw.rect(surface, AMBER, (rx + 16, ry + 14, 64, 43), 2)
+            write(surface, code, 36, AMBER, rx + 48, ry + 24, 0.5)
             write(surface, name, 38, INK if i == self.selected else HUD.TEXT, rx + 98, ry + 23)
 
 
@@ -5854,7 +5966,7 @@ class CharacterSelectScreen:
                 pygame.draw.rect(surface, AMBER, (px, py, panel_w, 340), 4)
             write(surface, info["name"], 42, CREAM if unlocked else MUTED, cx, py + 52, 0.5, panel_w - 30)
             if not unlocked:
-                self._draw_padlock(surface, cx, py + 128)
+                padlock(surface, cx, py + 128)
                 write(surface, t("locked"), 30, (255, 130, 120), cx, py + 176, 0.5, panel_w - 30)
                 write(surface, t(info["unlock"]), 24, HUD.TEXT, cx, py + 212, 0.5, panel_w - 30)
                 continue
@@ -5867,12 +5979,6 @@ class CharacterSelectScreen:
                     pygame.draw.rect(surface, AMBER if k < info["stats"][key] else (66, 70, 98), (px + 18 + k * 23.7, y + 21, 20, 9))
         draw_hint(surface, t("char_hint"), HEIGHT - 26)
 
-    @staticmethod
-    def _draw_padlock(surface, x, y):
-        pygame.draw.arc(surface, MUTED, (x - 13, y - 24, 26, 34), 0, math.pi, 5)
-        pygame.draw.rect(surface, MUTED, (x - 18, y - 6, 36, 28), border_radius=4)
-        pygame.draw.circle(surface, INK, (x, y + 5), 4)
-        pygame.draw.rect(surface, INK, (x - 2, y + 6, 4, 9))
 
 
 class CityMapScreen:
@@ -6014,7 +6120,8 @@ class CityMapScreen:
             else:
                 n = max(4, int(math.dist(a, b) / 11))
                 for k in range(1, n):
-                    pygame.draw.circle(surface, (46, 42, 74), at(k / n), 2)
+                    pygame.draw.circle(surface, INK, at(k / n), 4)
+                    pygame.draw.circle(surface, (206, 210, 234), at(k / n), 2)
         for i, pos in enumerate(spots):
             state = 2 if all(lv in done for lv in levels[i]) else 1 if levels[i][0] <= max_level else 0
             self._node(surface, i, pos, state)
@@ -6034,6 +6141,12 @@ class CityMapScreen:
         self._draw_panel(surface, levels[self.selected], max_level)
         draw_hint(surface, t("map_hint"), HEIGHT - 30)
 
+    @staticmethod
+    def _small_lock():
+        s = pygame.Surface((40, 48), pygame.SRCALPHA)
+        padlock(s, 20, 25)
+        return pygame.transform.smoothscale(s, (24, 29)).convert_alpha()
+
     def _draw_panel(self, surface, levels, max_level):
         city, x, w = CITY_DATA[self.selected], 890, 380
         plate(surface, (x, 24, w - 20, 610), AMBER)
@@ -6044,7 +6157,10 @@ class CityMapScreen:
             r, ok, open_ = pygame.Rect(x + 20 + i * 110, 286, 100, 84), lv in self.progression.completed_levels, lv <= max_level
             pygame.draw.rect(surface, SIGNAL_GOOD if ok else AMBER if open_ else (74, 78, 106), r, 3)
             write(surface, str(lv), 46, HUD.TEXT if ok or open_ else MUTED, r.centerx, r.y + 12, 0.5)
-            write(surface, str(self.progression.get_hi_score(lv)) if ok else "-", 24, SIGNAL_GOOD if ok else MUTED, r.centerx, r.y + 56, 0.5, 90)
+            if ok:
+                write(surface, str(self.progression.get_hi_score(lv)), 24, SIGNAL_GOOD, r.centerx, r.y + 56, 0.5, 90)
+            elif not open_:
+                surface.blit(_cached(("padlock_s",), self._small_lock), (r.centerx - 12, r.y + 48))
         write(surface, t("rival"), 26, MUTED, x + 20, 396)
         van = _cached(("map_van", city["competitor"]), lambda: ink_sprite(
             lambda s: Competitor._van(s, 1, city["competitor"]), 100, 110, out=1.7).subsurface((0, 86, 170, 101)).copy())
@@ -6178,7 +6294,12 @@ class GameOverScreen:
                 PEN._thick(surface, c, p, q, w)
         if still or math.sin(self.timer * 5) > 0:                           # luz roja en la punta suelta
             surface.blit(_cached(("red_glow",), lambda: _glow(60, (230, 40, 50), 1.4)), (pts[-1][0] - 60, pts[-1][1] - 60), special_flags=pygame.BLEND_RGB_ADD)
-        stand(surface, hero(cls or Rico, 2.6), 2.6, 800, 562)
+        down = hero(cls or Rico, 2.6)                                       # noqueado, boca arriba sobre la viga
+        lying = _cached(("lying", cls, CityArt.current().idx), lambda: pygame.transform.rotozoom(down, 84, 1).convert_alpha())
+        surface.blit(lying, (712, 568 - lying.get_bounding_rect().bottom))
+        for i in range(3):
+            a = i * 2.1 + (0 if still else self.timer * 2.4)
+            star(surface, 760 + math.cos(a) * 44, 446 + math.sin(a) * 12, 9, True)
         shake = int(math.sin(self.timer * 15) * 3) if self.timer < 1.0 and not still else 0
         headline(surface, t("connection_lost"), 108, (255, 104, 104), 70 + shake, 110, max_w=1100)
         if self.timer > 1.0:
@@ -6403,10 +6524,9 @@ class HelpScreen:
             self.font_heading = pygame.font.Font(None, 36)
             self.font_body = pygame.font.Font(None, 28)
 
-        # Panel background
-        panel_x, panel_y = 80, 30
-        panel_w, panel_h = WIDTH - 160, HEIGHT - 60
-        plate(surface, (panel_x, panel_y, panel_w, panel_h), AMBER, 255)
+        # Panel background: pantalla completa, sin restos del HUD
+        panel_x, panel_y, panel_w, panel_h = 0, 0, WIDTH, HEIGHT
+        plate(surface, (0, 0, WIDTH, HEIGHT), AMBER, 255)
 
         # Title
         title_surf = self.font_title.render(t("help_title"), True, CREAM)
@@ -6448,13 +6568,12 @@ class HelpScreen:
         howto_keys = ["help_howto_1", "help_howto_2", "help_howto_3", "help_howto_4", "help_howto_5"]
         for i, hk in enumerate(howto_keys):
             txt = t(hk)
-            bullet = self.font_body.render(f"  {i+1}. {txt}", True, (200, 200, 220))
-            surface.blit(bullet, (panel_x + 50, y))
+            write(surface, f"{i + 1}. {txt}", 28, (216, 218, 234), panel_x + 60, y, max_w=600)
             y += 30
 
         # Scoring section: a la derecha de los controles
         y = top
-        col_x = panel_x + 660
+        col_x = panel_x + 720
         score_label = self.font_heading.render(t("scoring"), True, AMBER)
         surface.blit(score_label, (col_x, y))
         y += 40
@@ -6467,15 +6586,44 @@ class HelpScreen:
             (t("sc_jammer"), f"+{JAMMER_DESTROYED}"),
         ]
         for label, pts in scoring_info:
-            lbl_surf = self.font_body.render(label, True, (180, 180, 200))
+            lbl_surf = self.font_body.render(label, True, HUD.TEXT)
             pts_surf = self.font_body.render(pts, True, SIGNAL_GOOD)
             surface.blit(lbl_surf, (col_x, y))
-            surface.blit(pts_surf, (panel_x + panel_w - 110, y))
+            surface.blit(pts_surf, (panel_x + panel_w - 50 - pts_surf.get_width(), y))
             y += 28
 
+        # Lo que se encuentra en el nivel, con su propio dibujo
+        y += 16
+        write(surface, t("hp_title"), 36, AMBER, col_x, y)
+        for i, name in enumerate(("cable", "pole", "antenna", "jammer", "truck", "exit")):
+            oy = y + 36 + i * 58
+            icon = _cached(("help_icon", name, t("exit")), lambda: self._icon(name))
+            surface.blit(icon, icon.get_rect(center=(col_x + 40, oy + 28)))
+            write(surface, t("hp_" + name), 28, HUD.TEXT, col_x + 92, oy + 19, max_w=430)
+
         # Close hint at bottom
-        close_surf = self.font_body.render(t("help_press_close"), True, MUTED)
-        surface.blit(close_surf, (WIDTH // 2 - close_surf.get_width() // 2, panel_y + panel_h - 28))
+        write(surface, t("help_press_close"), 28, MUTED, panel_x + 40, HEIGHT - 42)
+
+    @staticmethod
+    def _icon(name):
+        """El sprite del juego, recortado a lo dibujado y ajustado a 78x54."""
+        s, luck = pygame.Surface((WIDTH, 400), pygame.SRCALPHA), random.getstate()
+        if name == "cable":
+            FiberCable(40, 190, 116, 210).draw(s, _STILL)
+        elif name == "pole":
+            TelecomPole(60, 300, 100).draw(s, _STILL)
+        elif name == "antenna":
+            s.blit(mast_art(False, 1), (28, 220))
+        elif name == "jammer":
+            RFJammer(60, 300).draw_box(s, 60, 300)
+        elif name == "truck":
+            s.blit(ink_sprite(lambda b: Competitor._van(b, 1, "Tolmox"), 100, 110).subsurface((0, 48, 100, 62)), (20, 200))
+        else:
+            s.blit(exit_door(True), (20, 200))
+        random.setstate(luck)                                               # crear estos objetos no gasta el azar de la partida
+        box = s.get_bounding_rect()
+        k = min(78 / box.w, 54 / box.h)
+        return pygame.transform.smoothscale(s.subsurface(box), (int(box.w * k), int(box.h * k))).convert_alpha()
 
 
 # ============================================================
@@ -6678,15 +6826,14 @@ class BossFight:
         self.transition_timer = 0.0
         self.defeated = False
         self.briefcase_glow = 0.0
-        self.font_large = None
-        self.font_medium = None
-        self.font_small = None
         self.flash_effect = 0
         self.move_phase = 0.0
+        self.hint_time = 0.0
 
     def start(self):
         self.active = True
         self.phase = 1
+        self.hint_time = 3.0
         self.health = self.max_health
         self.defeated = False
         self.projectiles = []
@@ -6726,6 +6873,7 @@ class BossFight:
     def update(self, dt, player):
         if not self.active or self.defeated:
             return
+        self.hint_time -= dt
         self.briefcase_glow += dt * 3
         self.move_phase += dt * 2
         self.boss_y = self.BASE_Y + math.sin(self.move_phase) * 40
@@ -6739,6 +6887,7 @@ class BossFight:
                     self.defeated = True
                     return
                 self.attack_timer = 2.0
+                self.hint_time = 3.0
                 if self.phase == 4:
                     self._start_antenna_phase()
             return
@@ -6861,10 +7010,6 @@ class BossFight:
     def draw(self, surface, camera):
         if not self.active:
             return
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 42)
-            self.font_medium = pygame.font.Font(None, 30)
-            self.font_small = pygame.font.Font(None, 22)
         if self.glitch_active and not Motion.reduced and _VR.random() < 0.3:
             offset_x = _VR.randint(-10, 10)
             offset_y = _VR.randint(-5, 5)
@@ -6891,48 +7036,57 @@ class BossFight:
         for truck in self.trucks:
             tx, ty = camera.world_to_screen(truck["x"], truck["y"])
             Competitor.draw_van(surface, tx - 40, ty + 25, -1, [(0, ty - 80), (WIDTH, ty - 80)], "$$$")
+        if self.antennas_to_install:                                        # las antenas cuelgan de un cable entre dos torres
+            art, first, last = CityArt.current(), self.antennas_to_install[0], self.antennas_to_install[-1]
+            (x0, y), (x1, _) = camera.world_to_screen(first["x"] - 110, first["y"] - 78), camera.world_to_screen(last["x"] + 110, last["y"])
+            for x in (x0, x1):
+                surface.blit(_cached(("pylon", art.idx), lambda: Competitor._pylon(art)), (x - 22, y - 8))
+            pygame.draw.line(surface, INK, (x0, y), (x1, y), 7)
+            pygame.draw.line(surface, (186, 190, 210), (x0, y), (x1, y), 3)
         for ant in self.antennas_to_install:
             ax, ay = camera.world_to_screen(ant["x"], ant["y"])
             ant["pulse"] += 0.05
+            pygame.draw.rect(surface, INK, (ax - 9, ay - 84, 18, 14), border_radius=3)
+            pygame.draw.rect(surface, (186, 190, 210), (ax - 7, ay - 82, 14, 10), border_radius=2)
             InstallPoint.draw_mast(surface, ax, ay, ant["installed"], ant["pulse"])
-        bar_w = 400
-        bar_h = 20
-        bar_x = WIDTH // 2 - bar_w // 2
-        bar_y = HEIGHT - 45  # abajo: arriba taparía al jefe y a las antenas
-        back = pygame.Surface((bar_w + 120, 62), pygame.SRCALPHA)
-        back.fill((0x1A, 0x1A, 0x2E, 204))                                  # misma placa que el HUD
-        surface.blit(back, (bar_x - 14, bar_y - 32))
-        pygame.draw.rect(surface, (30, 30, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
-        fill_frac = max(0, self.health / self.max_health)
-        fill_w = int(bar_w * fill_frac)
-        if fill_frac > 0.5:
-            bar_color = SIGNAL_BAD
-        elif fill_frac > 0.25:
-            bar_color = ORANGE
-        else:
-            bar_color = SIGNAL_GOOD
-        if fill_w > 0:
-            pygame.draw.rect(surface, bar_color, (bar_x, bar_y, fill_w, bar_h), border_radius=5)
-        pygame.draw.rect(surface, WHITE, (bar_x, bar_y, bar_w, bar_h), 2, border_radius=5)
-        boss_name = self.font_medium.render(t("boss_name"), True, WHITE)
-        surface.blit(boss_name, (WIDTH // 2 - boss_name.get_width() // 2, bar_y - 25))
-        phase_txt = self.font_small.render(f"{t('phase')} {self.phase}/{self.max_phase}", True, HUD.TEXT)
-        surface.blit(phase_txt, (bar_x + bar_w + 10, bar_y + 2))
-        if self.phase == 4 and self.antenna_countdown > 0:
-            countdown_color = (255, 110, 110) if self.antenna_countdown < 5 else YELLOW
-            plate(surface, (WIDTH // 2 - 100, bar_y - 104, 200, 70))
-            cd_txt = self.font_large.render(f"{self.antenna_countdown:.1f}s", True, countdown_color)
-            surface.blit(cd_txt, (WIDTH // 2 - cd_txt.get_width() // 2, bar_y - 95))
-            installed = sum(1 for a in self.antennas_to_install if a["installed"])
-            total = len(self.antennas_to_install)
-            ant_txt = self.font_medium.render(f"{t('antennas')}: {installed}/{total}", True, WHITE)
-            surface.blit(ant_txt, (WIDTH // 2 - ant_txt.get_width() // 2, bar_y - 55))
         if self.phase_transition:
             trans_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             alpha = int((40 if Motion.reduced else 150) * (1.0 - self.transition_timer / 1.5))
             pygame.draw.rect(trans_surf, (255, 255, 255, max(0, min(255, alpha))), (0, 0, WIDTH, HEIGHT))
             surface.blit(trans_surf, (0, 0))
             draw_hint(surface, f"{t('phase').upper()} {self.phase + 1}", HEIGHT // 2)
+
+    def draw_hud(self, surface, player, camera):
+        """Va después del HUD: barra al centro de la franja, avisos debajo e icono sobre el jugador."""
+        cx, w = WIDTH // 2, 420
+        write(surface, t("boss_name"), 28, HUD.TEXT, cx, 8, 0.5, w)
+        frac = max(0, self.health / self.max_health)
+        pygame.draw.rect(surface, (40, 40, 58), (cx - w // 2, 34, w, 18))
+        pygame.draw.rect(surface, SIGNAL_BAD if frac > 0.5 else ORANGE if frac > 0.25 else SIGNAL_GOOD, (cx - w // 2, 34, int(w * frac), 18))
+        pygame.draw.rect(surface, WHITE, (cx - w // 2, 34, w, 18), 2)
+        line = f"{t('phase')} {self.phase}/{self.max_phase}"
+        if self.phase == 4 and self.antennas_to_install:
+            line += f"    {t('antennas')} {sum(a['installed'] for a in self.antennas_to_install)}/{len(self.antennas_to_install)}"
+            write(surface, f"{max(0, self.antenna_countdown):.1f} s", 32, (255, 120, 120) if self.antenna_countdown < 5 else YELLOW, cx + w // 2, 60, 1)
+            write(surface, line, 26, HUD.TEXT, cx - w // 2, 63)
+        else:
+            write(surface, line, 26, HUD.TEXT, cx, 63, 0.5)
+        y = HUD.STRIP_H + 34
+        if self.controls_swapped:
+            txt = get_font(36).render(t("swapped"), True, INK)
+            box = pygame.Rect(0, 0, txt.get_width() + 86, 46)
+            box.center = (cx, y)
+            pygame.draw.rect(surface, INK, box.inflate(6, 6))
+            pygame.draw.rect(surface, AMBER, box)
+            swap_icon(surface, box.x + 32, box.centery, 1.1)
+            surface.blit(txt, (box.x + 64, box.y + 12))
+            if player.alive:
+                px, py = camera.world_to_screen(player.x, player.y - 108)
+                pygame.draw.circle(surface, INK, (px, py), 23)
+                pygame.draw.circle(surface, AMBER, (px, py), 20)
+                swap_icon(surface, px, py)
+        if self.hint_time > 0 and not self.phase_transition:                # abajo: arriba están las antenas y los camiones
+            draw_hint(surface, t(f"boss_hint_{self.phase}"), HEIGHT - 40)
 
 
 # ============================================================
@@ -7679,6 +7833,7 @@ class Game:
             cable.draw(surface, self.camera)
         for pole in self.current_level.poles:
             pole.draw(surface, self.camera)
+        self._draw_exit(surface)
         for ip in self.current_level.install_points:
             ip.draw(surface, self.camera)
         for comp in self.current_level.competitors:
@@ -7693,18 +7848,6 @@ class Game:
         self.weather.draw(surface, self.camera)
         self.weather.draw_wind_particles(surface, self.camera)
         self.particles.draw(surface, self.camera)
-        if self.exit_zone_rect and self.current_level:
-            all_installed = all(ip.completed for ip in self.current_level.install_points)
-            if all_installed:
-                ex, ey = self.camera.world_to_screen(self.exit_zone_rect.x, self.exit_zone_rect.y)
-                exit_surf = pygame.Surface((60, 80), pygame.SRCALPHA)
-                pulse = abs(math.sin(time.time() * 3)) * 0.4 + 0.3
-                pygame.draw.rect(exit_surf, (0, 255, 120, int(100 * pulse)), (0, 0, 60, 80), border_radius=5)
-                pygame.draw.rect(exit_surf, (0, 255, 120, 180), (0, 0, 60, 80), 3, border_radius=5)
-                surface.blit(exit_surf, (ex, ey))
-                arrow_font = pygame.font.Font(None, 30)
-                arrow_txt = arrow_font.render(">>>", True, SIGNAL_GOOD)
-                surface.blit(arrow_txt, (ex + 10, ey + 30))
         city_name = t(CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name_key"])
         self.hud.draw(surface, self.player, self.time_remaining,
                       city_name, self.current_level_num, self.signal_level,
@@ -7712,6 +7855,19 @@ class Game:
                       camera=self.camera, exit_rect=self.exit_zone_rect)
         if self.state == GameState.PLAYING and self._near_install_point():
             draw_hint(surface, t("install_prompt"), HEIGHT - 50)
+
+    def _draw_exit(self, surface):
+        """Caseta de azotea: cerrada mientras falten antenas; luego abierta, con letrero y flecha."""
+        x, y = self.camera.world_to_screen(*self.exit_zone_rect.midbottom)
+        if not -80 < x < WIDTH + 80:
+            return
+        is_open = all(ip.completed for ip in self.current_level.install_points)
+        surface.blit(exit_door(is_open), (x - 50, y - 124))
+        if is_open:
+            bob = 0 if Motion.reduced else int(math.sin(pygame.time.get_ticks() / 220.0) * 5)
+            for c, g in ((INK, 4), (CREAM, 0)):
+                pygame.draw.polygon(surface, c, [(x - 9 - g, y - 168 + bob - g), (x + 9 + g, y - 168 + bob - g), (x + 9 + g, y - 150 + bob - g), (x + 20 + g * 1.8, y - 150 + bob - g),
+                                                 (x, y - 128 + bob + g * 1.4), (x - 20 - g * 1.8, y - 150 + bob - g), (x - 9 - g, y - 150 + bob - g)])
 
     def _render_boss_gameplay(self, surface):
         if not self.current_level:
@@ -7735,13 +7891,15 @@ class Game:
             city_name = t(CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name_key"])
             self.hud.draw(surface, self.player, None,  # el jefe no tiene límite de tiempo
                           city_name, self.current_level_num, self.signal_level)
+            self.boss_fight.draw_hud(surface, self.player, self.camera)
 
     def _render_pause_overlay(self, surface):
         veil = _cached(("ink_veil",), lambda: _flat(INK))
         veil.set_alpha(165)
         surface.blit(veil, (0, 0))
-        headline(surface, t("paused"), 92, CREAM, WIDTH // 2, 190, 0.5)
-        menu_list(surface, [t("resume"), t("main_menu")], self.pause_selected, WIDTH // 2 - 200, 320, 400, 62, 40)
+        plate(surface, (WIDTH // 2 - 250, 200, 500, 300), AMBER, 255)
+        headline(surface, t("paused"), 84, CREAM, WIDTH // 2, 224, 0.5)
+        menu_list(surface, [t("resume"), t("main_menu")], self.pause_selected, WIDTH // 2 - 200, 330, 400, 62, 40, panel=False)
 
     def run(self):
         pending = 0.0
