@@ -6540,6 +6540,7 @@ class SaveManager:
         self.data = {
             "selected_language": "ES",
             "easter_eggs_found": [],
+            "reduced_effects": False,
         }
         self.damaged = False
         self.locked = False  # archivo dañado que no se pudo apartar: no escribir encima
@@ -6548,11 +6549,12 @@ class SaveManager:
         self.data["progression"] = progression.to_dict()
         if easter_eggs is not None:
             self.data["easter_eggs_found"] = list(easter_eggs)
-        return self.save_language(language)
+        return self.save_settings(language)
 
-    def save_language(self, language):
-        """Write the file with a new language and the last known progress."""
+    def save_settings(self, language):
+        """Write the file with the current settings and the last known progress."""
         self.data["selected_language"] = language
+        self.data["reduced_effects"] = Motion.reduced
         if self.locked:
             return False
         try:
@@ -6589,6 +6591,9 @@ class SaveManager:
 
     def get_language(self):
         return self.data.get("selected_language", "ES")
+
+    def get_reduced_effects(self):
+        return self.data.get("reduced_effects") is True  # ausente o alterado = efectos completos
 
     def get_easter_eggs(self):
         return set(self.data.get("easter_eggs_found", []))
@@ -6884,12 +6889,10 @@ class BossFight:
             surface.blit(ant_txt, (WIDTH // 2 - ant_txt.get_width() // 2, bar_y - 55))
         if self.phase_transition:
             trans_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            alpha = int(150 * (1.0 - self.transition_timer / 1.5))
-            pygame.draw.rect(trans_surf, (255, 255, 255, min(255, alpha)), (0, 0, WIDTH, HEIGHT))
+            alpha = int((40 if Motion.reduced else 150) * (1.0 - self.transition_timer / 1.5))
+            pygame.draw.rect(trans_surf, (255, 255, 255, max(0, min(255, alpha))), (0, 0, WIDTH, HEIGHT))
             surface.blit(trans_surf, (0, 0))
-            phase_text = self.font_large.render(f"{t('phase').upper()} {self.phase + 1}", True, (30, 30, 30))
-            surface.blit(phase_text, (WIDTH // 2 - phase_text.get_width() // 2,
-                                      HEIGHT // 2 - phase_text.get_height() // 2))
+            draw_hint(surface, f"{t('phase').upper()} {self.phase + 1}", HEIGHT // 2)
 
 
 # ============================================================
@@ -6947,6 +6950,7 @@ class Game:
         if saved:
             global current_language
             current_language = self.save_manager.get_language()
+            Motion.reduced = self.save_manager.get_reduced_effects()
             if self.save_manager.load_progression(self.progression):
                 self.menu_screen.set_has_save(True)
             self.menu_screen.easter_found = self.save_manager.get_easter_eggs()
@@ -6969,9 +6973,9 @@ class Game:
         self.saved_progression = None
         self.menu_screen.set_has_save(True)
 
-    def _save_language(self):
-        if current_language != self.save_manager.get_language():
-            self.save_failed = not self.save_manager.save_language(current_language)
+    def _save_settings(self):
+        if (current_language, Motion.reduced) != (self.save_manager.get_language(), self.save_manager.get_reduced_effects()):
+            self.save_failed = not self.save_manager.save_settings(current_language)
 
     def _ensure_music(self, track):
         """Start music track if not already playing."""
@@ -7105,7 +7109,7 @@ class Game:
             result = self.lang_screen.handle_input(key)
             if result:
                 current_language = result
-                self._save_language()
+                self._save_settings()
                 self.state = GameState.MAIN_MENU
 
         elif self.state == GameState.MAIN_MENU:
@@ -7137,7 +7141,7 @@ class Game:
 
         elif self.state == GameState.OPTIONS:
             result = self.options_screen.handle_input(key)
-            self._save_language()
+            self._save_settings()
             if result == "back":
                 self.state = GameState.MAIN_MENU
             elif result == "credits":
@@ -7309,7 +7313,7 @@ class Game:
             if result:
                 global current_language
                 current_language = result
-                self._save_language()
+                self._save_settings()
                 self.state = GameState.MAIN_MENU
 
     def update(self):

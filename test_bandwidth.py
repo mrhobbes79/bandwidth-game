@@ -214,6 +214,31 @@ def check_timers():
     assert g.player.lives == 2 and g.player.alive and g.time_remaining > 60
 
 
+def check_effects_setting():
+    """El ajuste de efectos sobrevive a reiniciar y un guardado viejo o alterado sigue cargando."""
+    save = B.SAVE_FILE
+    old = '{"selected_language":"PT","progression":{"completed_levels":{"3":900}}%s}'
+    for extra, reduced in (("", False), (',"reduced_effects":"si"', False), (',"reduced_effects":null', False),
+                           (',"reduced_effects":true', True)):
+        with open(save, "w") as f:
+            f.write(old % extra)
+        g = new_game()
+        assert B.Motion.reduced is reduced and g.progression.completed_levels == {3: 900}, extra
+        assert not glob.glob(save + ".bak-*")
+    g.state = B.GameState.OPTIONS
+    g.options_screen.selected = g.options_screen.items.index("effects")
+    for want in (False, True):
+        g._handle_key_down(pygame.K_RETURN)
+        assert json.load(open(save))["reduced_effects"] is want
+        B.Motion.reduced = not want                 # como si se cerrara el juego
+        g = new_game()
+        assert B.Motion.reduced is want and g.progression.completed_levels == {3: 900}
+        g.state = B.GameState.OPTIONS
+        g.options_screen.selected = g.options_screen.items.index("effects")
+    os.remove(save)
+    B.Motion.reduced = False
+
+
 def check_save():
     save = B.SAVE_FILE
     enter = pygame.K_RETURN
@@ -382,6 +407,6 @@ if __name__ == "__main__":
     print("OK niveles: antenas y salida alcanzables en los 30")
     assert worst <= MAX_JUMP_PX, f"teletransporte de {worst:.0f}px"
     print(f"OK sin teletransportes: mayor movimiento en un frame {worst:.0f}px")
-    for check in (check_swing, check_timers, check_save, check_boss_rules, check_boss):
+    for check in (check_swing, check_timers, check_effects_setting, check_save, check_boss_rules, check_boss):
         check()
         print("OK", check.__name__)
