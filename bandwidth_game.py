@@ -1081,22 +1081,25 @@ def _sky_light(look, nx=96, ny=54):
         h = np.maximum(np.sqrt((p * p).sum(-1)) - re, 0)
         return np.exp(-h / 8000), np.exp(-h / 1200), np.maximum(0, 1 - np.abs(h - 25000) / 15000)
 
-    n, m = 16, 6
-    seg = exit_len(org, dirs)[..., None] / n
-    pts = org + dirs[..., None, :] * (seg * (np.arange(n) + 0.5))[..., None]
-    dr, dm, do = dens(pts)
-    odr, odm, odo = (np.cumsum(x * seg, -1) for x in (dr, dm, do))
-    ls = exit_len(pts, sun)[..., None] / m
-    lp = pts[..., None, :] + sun * (ls * (np.arange(m) + 0.5))[..., None]
-    lr, lm, lo = ((x * ls).sum(-1) for x in dens(lp))
-    tau = (odr + lr)[..., None] * b_r + (odm + lm)[..., None] * b_m * 1.1 + (odo + lo)[..., None] * b_o
-    tr = np.exp(-tau)
-    mu = (dirs * sun).sum(-1)[..., None]
-    g = 0.76
-    ph_r = 3 / (16 * math.pi) * (1 + mu * mu)
-    ph_m = 3 / (8 * math.pi) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * (1 + g * g - 2 * g * mu) ** 1.5)
-    s = seg[..., None]
-    return ((tr * dr[..., None] * s).sum(-2) * b_r * ph_r + (tr * dm[..., None] * s).sum(-2) * b_m * ph_m).astype(np.float32)
+    def rays(dirs):
+        n, m = 16, 6
+        seg = exit_len(org, dirs)[..., None] / n
+        pts = org + dirs[..., None, :] * (seg * (np.arange(n) + 0.5))[..., None]
+        dr, dm, do = dens(pts)
+        odr, odm, odo = (np.cumsum(x * seg, -1) for x in (dr, dm, do))
+        ls = exit_len(pts, sun)[..., None] / m
+        lp = pts[..., None, :] + sun * (ls * (np.arange(m) + 0.5))[..., None]
+        lr, lm, lo = ((x * ls).sum(-1) for x in dens(lp))
+        tau = (odr + lr)[..., None] * b_r + (odm + lm)[..., None] * b_m * 1.1 + (odo + lo)[..., None] * b_o
+        tr = np.exp(-tau)
+        mu = (dirs * sun).sum(-1)[..., None]
+        g = 0.76
+        ph_r = 3 / (16 * math.pi) * (1 + mu * mu)
+        ph_m = 3 / (8 * math.pi) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * (1 + g * g - 2 * g * mu) ** 1.5)
+        s = seg[..., None]
+        return ((tr * dr[..., None] * s).sum(-2) * b_r * ph_r + (tr * dm[..., None] * s).sum(-2) * b_m * ph_m).astype(np.float32)
+
+    return np.concatenate([rays(d) for d in np.array_split(dirs, 4)])       # por tramos: un cuarto de la memoria
 
 
 def _upscale(a, w, h):
@@ -1110,7 +1113,7 @@ def _upscale(a, w, h):
 
 
 def _bake_sky(look, rng):
-    """Devuelve (superficie opaca, color de la bruma tomado del propio horizonte)."""
+    """Devuelve (superficie opaca, color de la bruma tomado del propio horizonte, color del aire lejano)."""
     phys = np.clip(1 - np.exp(-_sky_light(look) * look["expo"]), 0, 1) ** (1 / 2.2) * 0.90
     v = np.clip(np.linspace(0, HEIGHT / HORIZON, phys.shape[1]), 0, 1)[None, :, None] ** 1.35
     top, bot = np.array(look["tint"][0], np.float32) / 255, np.array(look["tint"][1], np.float32) / 255
@@ -1120,27 +1123,34 @@ def _bake_sky(look, rng):
     col = np.clip(phys * (1 - k) + art * k, 0.01, 1)
     # luminancia objetivo: cielo claro de día (o muy oscuro de noche) para que lo jugable se recorte
     mean = float((_lin(col[:, 12:42] * 255) @ np.array([0.2126, 0.7152, 0.0722], np.float32)).mean())
-    col = _upscale(col ** (math.log(look["lum"]) / math.log(mean)), WIDTH, HEIGHT)
+    col = _upscale(col ** (math.log(look["lum"]) / math.log(mean)), len(col), HEIGHT)
     haze = col[:, HORIZON - 40:HORIZON - 4].mean((0, 1)) * 0.5 + bot * 0.5      # la física propone, la ciudad afina
-    w = np.clip((np.arange(HEIGHT, dtype=np.float32) - HORIZON + 190) / 190, 0, 1)[None, :, None] ** 1.6
-    col = col * (1 - w * 0.8) + haze * w * 0.8
-    x = np.arange(WIDTH, dtype=np.float32)[:, None]
+    far_air = np.clip(col[:, 250:400].mean((0, 1)) * 255, 0, 255)
     y = np.arange(HEIGHT, dtype=np.float32)[None, :]
+    w = np.clip((y - HORIZON + 190) / 190, 0, 1)[..., None] ** 1.6
     sx, sy = WIDTH / 2 * (1 + look["sun"][0]), HORIZON * (1 - look["sun"][1] / VIEW_DEG)
-    r = np.sqrt((x - sx) ** 2 + (y - sy) ** 2)
     lt = np.array(look["light"], np.float32)
-    col = np.minimum(col, 0.93) + (0.12 * np.exp(-r / 150))[..., None] * lt
-    if look.get("stars"):
-        st = rng.random((WIDTH, HEIGHT), dtype=np.float32) > 0.9993
-        col = col + (st * np.clip(1 - y / 420, 0, 1))[..., None] * 0.8
-    disc = np.clip(54.5 - r, 0, 1)[..., None]
     low = max(0.0, 1 - look["sun"][1] / 18)                                   # bajo: durazno; alto: blanco
-    face = np.array([1.0, 0.99, 0.94], np.float32) - np.array([0.0, 0.20, 0.34], np.float32) * low * np.clip((y - sy + 54) / 108, 0, 1)[..., None]
-    col = col * (1 - disc) + face * disc
-    lum = col.mean(-1, keepdims=True)
-    col = lum + (col - lum) * 1.18
-    col = col * 255 + rng.random((WIDTH, HEIGHT, 1), dtype=np.float32) * 1.6 - 0.8   # evita bandas
-    return pygame.surfarray.make_surface(np.clip(col, 0, 255).astype(np.uint8)).convert(), np.clip(haze * 255, 0, 255), (sx, sy), np.clip(col[:, 250:400].mean((0, 1)), 0, 255)
+    surf = pygame.Surface((WIDTH, HEIGHT)).convert()
+    for x0 in range(0, WIDTH, 160):                                           # por franjas: el pico de memoria es de 160 columnas
+        x = np.arange(x0, x0 + 160, dtype=np.float32)
+        pos = x * (len(col) - 1) / (WIDTH - 1)
+        i = np.minimum(pos.astype(int), len(col) - 2)
+        c = col[i] + (col[i + 1] - col[i]) * (pos - i).astype(np.float32)[:, None, None]
+        c = c * (1 - w * 0.8) + haze * w * 0.8
+        r = np.sqrt((x[:, None] - sx) ** 2 + (y - sy) ** 2).astype(np.float32)
+        c = np.minimum(c, 0.93) + (0.12 * np.exp(-r / 150))[..., None] * lt
+        if look.get("stars"):
+            st = rng.random(r.shape, dtype=np.float32) > 0.9993
+            c = c + (st * np.clip(1 - y / 420, 0, 1))[..., None] * 0.8
+        disc = np.clip(54.5 - r, 0, 1)[..., None]
+        face = np.array([1.0, 0.99, 0.94], np.float32) - np.array([0.0, 0.20, 0.34], np.float32) * low * np.clip((y - sy + 54) / 108, 0, 1)[..., None]
+        c = c * (1 - disc) + face * disc
+        lum = c.mean(-1, keepdims=True)
+        c = lum + (c - lum) * 1.18
+        c = c * 255 + rng.random((*r.shape, 1), dtype=np.float32) * 1.6 - 0.8   # evita bandas
+        surf.blit(pygame.surfarray.make_surface(np.clip(c, 0, 255).astype(np.uint8)), (x0, 0))
+    return surf, np.float32(np.clip(haze * 255, 0, 255)), np.float32(far_air)
 
 
 # ---- nubes: volumen 3D con absorción y autosombra, integrado una sola vez ----
@@ -1416,14 +1426,11 @@ class CityArt:
     def __init__(self, idx):
         self.look = look = CITY_LOOK[idx]
         self.idx = idx
-        rng = np.random.default_rng(idx * 991 + 5)
-        self.sky, self.haze, self.sun, self.far_air = _bake_sky(look, rng)
-        self.haze, self.far_air = np.float32(self.haze), np.float32(self.far_air)
-        self.clouds = []
-        for i, (cover, y, hh) in enumerate(look["clouds"]):
-            self.clouds.append((_bake_clouds(look, cover, hh, self.haze, rng, i == 0), y, (0.03, 0.08)[i], (3.0, 7.0)[i]))
+        self.steps, self.clouds = None, []
+        self.sky = self.ridge = self.far = self.mid = self.near = self.floor = None
+        self.haze = self.far_air = np.float32(look["tint"][1])                # provisional hasta hornear el cielo
         n, self.mote, self.amb_flag, self.amb_v = _ambient_kit(look["ambient"], look["amb_col"])
-        self.motes = rng.random((n, 5), dtype=np.float32)
+        self.motes = np.random.default_rng(idx + 50).random((n, 5), dtype=np.float32)
 
     def fog_at(self, depth):
         """Fracción de bruma a una profundidad 0..1 (Beer-Lambert)."""
@@ -3480,21 +3487,67 @@ class Competitor:
         if self.flash_timer > 2 * math.pi:
             self.flash_timer -= 2 * math.pi
 
+    def _route(self, camera):
+        x0, sy = camera.world_to_screen(int(self.patrol_left), int(self.y))
+        return x0, x0 + int(self.patrol_right - self.patrol_left) + self.width, sy
+
+    def draw_pylons(self, surface, camera):
+        """Detrás de los edificios. La ruta mide lo mismo aunque la azotea sea corta: la camioneta va en teleférico."""
+        art, (x0, x1, sy) = CityArt.current(), self._route(camera)
+        for x in (x0, x1):
+            if -40 < x < WIDTH + 40:
+                surface.blit(_cached(("pylon", art.idx), lambda: self._pylon(art)), (x - 22, sy - 122))
+
     def draw(self, surface, camera):
-        sx, sy = camera.world_to_screen(int(self.x), int(self.y))
-        if sx > WIDTH + 100 or sx + self.width < -100:
+        x0, x1, sy = self._route(camera)
+        if x0 > WIDTH + 40 or x1 < -40:
             return
-        spr = _cached(("truck", self.brand, self.direction), lambda: ink_sprite(lambda s: self._van(s, self.direction), 100, 72))
-        surface.blit(spr, (sx - 10, sy - 68))
+        sx = x0 + int(self.x) - int(self.patrol_left)
+        self.draw_van(surface, sx, sy, self.direction, [(x0, sy - 114), (x1, sy - 114)], self.brand)
         if math.sin(self.flash_timer) > 0 or Motion.reduced:                # torreta: el color de peligro
             bx = sx + (62 if self.direction > 0 else 18)
             surface.blit(_cached(("beacon",), lambda: _glow(24, (255, 120, 20), 1.8)), (bx - 24, sy - 84), special_flags=pygame.BLEND_RGB_ADD)
 
+    @classmethod
+    def draw_van(cls, surface, sx, sy, direction, anchors, brand):
+        """Camioneta con la esquina inferior izquierda en (sx, sy), colgada del cable que une los anclajes."""
+        c = cls._steel(CityArt.current())
+        for p in anchors:
+            pygame.draw.line(surface, c, p, (sx + 40, sy - 98), 3)
+        spr = _cached(("truck", brand, direction), lambda: ink_sprite(lambda s: cls._van(s, direction, brand), 100, 110))
+        surface.blit(spr, (sx - 10, sy - 106))
+
+    @staticmethod
+    def _steel(art):
+        return tuple(int(a * 0.30 + b * 0.70) for a, b in zip(art.haze, INK))
+
+    @classmethod
+    def _pylon(cls, art):
+        """Torre del teleférico: silueta con bruma, como todo lo que no se pisa."""
+        s, c = pygame.Surface((44, 400), pygame.SRCALPHA), cls._steel(art)
+        for d in (-1, 1):
+            pygame.draw.line(s, c, (22 + d * 5, 6), (22 + d * 13, 400), 3)
+        for i, y in enumerate(range(8, 400, 22)):
+            d, k = (1 if i % 2 else -1), 5 + y / 50
+            pygame.draw.line(s, c, (22 - d * k, y), (22 + d * k, y + 22), 2)
+        pygame.draw.rect(s, c, (6, 4, 32, 5), border_radius=2)
+        pygame.draw.circle(s, c, (22, 8), 7)
+        pa = pygame.surfarray.pixels_alpha(s)
+        pa[:] = pa * np.clip(np.linspace(1.5, 0, 400, dtype=np.float32), 0, 1)[None, :]
+        del pa
+        return s.convert_alpha()
+
     LIVERIES = ((226, 150, 36), (32, 132, 136), (164, 44, 74))              # inventadas: ningún operador real
 
-    def _van(self, s, direction):
+    @classmethod
+    def _van(cls, s, direction, brand):
         """Camioneta de servicio vista de lado; x crece hacia el frente y se espeja."""
-        c = self.LIVERIES[sum(map(ord, self.brand)) % 3]
+        c = cls.LIVERIES[sum(map(ord, brand)) % 3]
+        for x in (22, 78):                                                  # horquilla y polea del teleférico
+            PEN._thick(s, (150, 158, 176), PEN._up((x, 50)), PEN._up((50, 12)), 3 * SS)
+        PEN.circle(s, (206, 212, 224), (50, 10), 7)
+        PEN.circle(s, INK, (50, 10), 2.5)
+        s = s.subsurface((0, 38 * SS, 100 * SS, 72 * SS))
         fwd = direction > 0
         X = (lambda x, w=0: 10 + x) if fwd else (lambda x, w=0: 90 - x - w)
         P = lambda pts: [(X(x), y) for x, y in pts]
@@ -3516,7 +3569,7 @@ class Competitor:
         for x in (16, 64):
             PEN.circle(s, (34, 34, 44), (X(x), 61), 8)
             PEN.circle(s, (158, 164, 176), (X(x), 61), 4)
-        txt = get_font(17 * SS).render(self.brand, True, INK)
+        txt = get_font(17 * SS).render(brand, True, INK)
         k = min(1, 43 * SS / txt.get_width())
         txt = pygame.transform.smoothscale(txt, (int(txt.get_width() * k), int(txt.get_height() * k)))
         r = txt.get_rect(center=((X(4, 46) + 23) * SS, 37.5 * SS))
@@ -4402,19 +4455,36 @@ class ParallaxBackground:
         return out
 
     # ---- horneado -----------------------------------------------------
-    def _bake(self):
+    STEPS = 7
+
+    def bake(self):
+        """Hornea la ciudad pieza por pieza y entrega el avance 0..1. Quien la retome sigue donde se quedó."""
         art = self.art = CityArt.active = CityArt.get(self.city_idx)
-        if getattr(art, "far", None) is None:
-            art.ridge = self._bake_ridge(art)
-            art.far = self._bake_buildings(art, self.far_buildings, 3000, 300, 0.95, far=True)
-            art.mid = self._bake_buildings(art, self.mid_buildings, 4000, 330, 0.62, far=False)
-            art.near, art.near_blur = self._bake_near(art)
-            g = np.linspace(0, 1, 150, dtype=np.float32) ** 1.6
-            art.floor = pygame.Surface((WIDTH, 150), pygame.SRCALPHA)      # niebla del vacío
-            art.floor.fill(tuple(int(v) for v in art.haze))
-            pa = pygame.surfarray.pixels_alpha(art.floor)
-            pa[:] = (g * 235)[None, :]
-            del pa
+        if art.steps is None:
+            art.steps = self._layers(art)
+        yield from art.steps
+
+    def _layers(self, art):
+        look, rng = art.look, np.random.default_rng(self.city_idx * 991 + 5)
+        art.sky, art.haze, art.far_air = _bake_sky(look, rng)
+        yield 1 / self.STEPS
+        for i, (cover, y, hh) in enumerate(look["clouds"]):
+            art.clouds.append((_bake_clouds(look, cover, hh, art.haze, rng, i == 0), y, (0.03, 0.08)[i], (3.0, 7.0)[i]))
+            yield (2 + i) / self.STEPS
+        art.ridge = self._bake_ridge(art)
+        yield 4 / self.STEPS
+        art.far = self._bake_buildings(art, self.far_buildings, 3000, 300, 0.95, far=True)
+        yield 5 / self.STEPS
+        art.mid = self._bake_buildings(art, self.mid_buildings, 4000, 330, 0.62, far=False)
+        yield 6 / self.STEPS
+        g = np.linspace(0, 1, 150, dtype=np.float32) ** 1.6
+        art.floor = pygame.Surface((WIDTH, 150), pygame.SRCALPHA)             # niebla del vacío
+        art.floor.fill(tuple(int(v) for v in art.haze))
+        pa = pygame.surfarray.pixels_alpha(art.floor)
+        pa[:] = (g * 235)[None, :]
+        del pa
+        art.near, art.near_blur = self._bake_near(art)
+        yield 1.0
 
     def _bake_ridge(self, art):
         """Sierra: perfil por puntos + ruido, relieve iluminado como un mapa de alturas."""
@@ -4437,20 +4507,23 @@ class ParallaxBackground:
             hgt = hgt + np.roll(hgt, 7, 0) * 0.3 + sh[:, None]
             gx, gy = np.gradient(hgt)
             facet = np.gradient(line)[:, None] * side * 0.34
-            lit = np.clip(0.50 + facet + (gx * side + gy * 0.5) * 0.24, 0.10, 1.15)[..., None]
-            veg = np.clip((below - 26) / 90 + (spur - 0.5) * 1.6, 0, 1)[..., None]
-            alb = np.array(rock, np.float32) * (1 - veg) + np.array(green, np.float32) * veg
-            col = alb * (lit * np.array(art.look["light"], np.float32) * 1.25 + 0.30 * np.array([0.72, 0.84, 1.15], np.float32) * (1.1 - lit))
-            fog = np.clip(art.fog_at(depth) + (below / h) * 0.75, 0, 0.97)[..., None]
-            air = np.float32(np.array(art.far_air) * 0.62 + art.haze * 0.38)              # lo muy lejano se tiñe de cielo
-            t = np.clip(below / h * 1.5, 0, 1)[..., None]
-            col = col * (1 - fog) + (air * (1 - t) + art.haze * t) * fog
-            cover = np.clip(y - line[:, None] + 0.5, 0, 1)
-            crest = np.clip(1 - np.abs(y - line[:, None] - 1) / 1.6, 0, 1)[..., None] * np.clip(0.4 + facet * 2, 0, 1)[..., None]
-            col = col + crest * np.array(art.look["light"], np.float32) * 70
-            c3 = cover[..., None]
-            px[:] = np.clip(px * (1 - c3) + col * c3, 0, 255)
-            pa[:] = np.maximum(pa, cover * 255)
+            fog_far, light = art.fog_at(depth), np.array(art.look["light"], np.float32)
+            air = np.float32(art.far_air * 0.62 + art.haze * 0.38)            # lo muy lejano se tiñe de cielo
+            for x0 in range(0, w, 220):                                      # por franjas: menos memoria de golpe
+                k = slice(x0, x0 + 220)
+                bl, dy = below[k], y - line[k, None]
+                lit = np.clip(0.50 + facet[k] + (gx[k] * side + gy[k] * 0.5) * 0.24, 0.10, 1.15)[..., None]
+                veg = np.clip((bl - 26) / 90 + (spur[k] - 0.5) * 1.6, 0, 1)[..., None]
+                alb = np.array(rock, np.float32) * (1 - veg) + np.array(green, np.float32) * veg
+                col = alb * (lit * light * 1.25 + 0.30 * np.array([0.72, 0.84, 1.15], np.float32) * (1.1 - lit))
+                fog = np.clip(fog_far + (bl / h) * 0.75, 0, 0.97)[..., None]
+                t = np.clip(bl / h * 1.5, 0, 1)[..., None]
+                col = col * (1 - fog) + (air * (1 - t) + art.haze * t) * fog
+                crest = np.clip(1 - np.abs(dy - 1) / 1.6, 0, 1)[..., None] * np.clip(0.4 + facet[k] * 2, 0, 1)[..., None]
+                col = col + crest * light * 70
+                cover = np.clip(dy + 0.5, 0, 1)
+                px[k] = np.clip(px[k] * (1 - cover[..., None]) + col * cover[..., None], 0, 255)
+                pa[k] = np.maximum(pa[k], cover * 255)
         del px, pa
         mark = LANDMARKS.get(self.landmark)
         if mark:
@@ -4505,33 +4578,48 @@ class ParallaxBackground:
         return s, blur
 
     # ---- por cuadro: solo copias --------------------------------------
-    def draw(self, surface, camera):
-        if getattr(self, "art", None) is None:
-            self._bake()
-        art, cx = self.art, camera.x
-        CityArt.active = art
+    def draw(self, surface, camera, wait=True):
+        """wait=False dibuja las capas que ya estén: así se arma la ciudad mientras carga."""
+        for _ in self.bake() if wait else ():
+            pass
+        art = CityArt.get(self.city_idx)
+        cx = camera.x
         lift = (camera.y - 290) if camera.height == HEIGHT else 0
         now = 0 if Motion.reduced else pygame.time.get_ticks() / 1000.0
-        surface.blit(art.sky, (0, 0))
+        if art.sky is None:
+            art.sky_draft = getattr(art, "sky_draft", None) or self._draft(art.look)
+        surface.blit(art.sky or art.sky_draft, (0, 0))
         for surf, y, par, drift in art.clouds:
             w = surf.get_width()
             x = -int(cx * par + now * drift) % w
             for px in (x - w, x):
                 if px < WIDTH and px + w > 0:
                     surface.blit(surf, (px, y - 20 - int(lift * par * 0.5)))
-        surface.blit(art.ridge, (-min(260, int(cx * 0.05)), HORIZON - 372 - int(lift * 0.04)))
-        self._scroll(surface, art.far, cx * 0.2, HORIZON - 262 - int(lift * 0.08))
-        if CITY_DATA[self.city_idx]["weather"].get("heat") and not Motion.reduced:   # calor: solo tiembla lo lejano
-            for i, y in enumerate(range(HORIZON - 190, HORIZON - 40, 5)):
-                off = round(math.sin(now * 5 + i * 0.9) * 0.4 + math.sin(now * 3.1 + i * 0.37) * 0.8)
-                if off:
-                    surface.blit(surface.subsurface((0, y, WIDTH, 5)).copy(), (off, y))
-        self._scroll(surface, art.mid, cx * 0.5, HORIZON - 236 - int(lift * 0.16))
+        if art.ridge:
+            surface.blit(art.ridge, (-min(260, int(cx * 0.05)), HORIZON - 372 - int(lift * 0.04)))
+        if art.far:
+            self._scroll(surface, art.far, cx * 0.2, HORIZON - 262 - int(lift * 0.08))
+            if CITY_DATA[self.city_idx]["weather"].get("heat") and not Motion.reduced:   # calor: solo tiembla lo lejano
+                for i, y in enumerate(range(HORIZON - 190, HORIZON - 40, 5)):
+                    off = round(math.sin(now * 5 + i * 0.9) * 0.4 + math.sin(now * 3.1 + i * 0.37) * 0.8)
+                    if off:
+                        surface.blit(surface.subsurface((0, y, WIDTH, 5)).copy(), (off, y))
+        if art.mid:
+            self._scroll(surface, art.mid, cx * 0.5, HORIZON - 236 - int(lift * 0.16))
         dx = 0 if self.last_x is None else abs(cx - self.last_x)
         self.last_x = cx
-        near = art.near_blur if dx > 8.5 and not Motion.reduced else art.near
-        self._scroll(surface, near, cx * 0.8, HEIGHT - 150 - int(lift * 0.3))
-        surface.blit(art.floor, (0, HEIGHT - 150))
+        if art.near:
+            near = art.near_blur if dx > 8.5 and not Motion.reduced else art.near
+            self._scroll(surface, near, cx * 0.8, HEIGHT - 150 - int(lift * 0.3))
+            surface.blit(art.floor, (0, HEIGHT - 150))
+
+    @staticmethod
+    def _draft(look):
+        """Degradado con los dos colores de la ciudad: lo que se ve mientras se hornea el cielo."""
+        s = pygame.Surface((1, 2))
+        s.set_at((0, 0), look["tint"][0])
+        s.set_at((0, 1), look["tint"][1])
+        return pygame.transform.smoothscale(s, (WIDTH, HEIGHT)).convert()
 
     @staticmethod
     def _scroll(surface, strip, off, y):
@@ -6851,7 +6939,7 @@ class BossFight:
             pygame.draw.line(surface, (150, 140, 120), (px - 5, py + 4), (px + 3, py + 4), 1)
         for truck in self.trucks:
             tx, ty = camera.world_to_screen(truck["x"], truck["y"])
-            surface.blit(_cached(("bosstruck",), lambda: ink_sprite(lambda s: Competitor(0, 0, "$$$")._van(s, -1), 100, 72)), (tx - 50, ty - 43))
+            Competitor.draw_van(surface, tx - 40, ty + 25, -1, [(0, ty - 80), (WIDTH, ty - 80)], "$$$")
         for ant in self.antennas_to_install:
             ax, ay = camera.world_to_screen(ant["x"], ant["y"])
             ant["pulse"] += 0.05
@@ -6959,7 +7047,9 @@ class Game:
             self.menu_screen.flash_timer = 8.0
         self.lang_screen.selected = [lang[0] for lang in self.lang_screen.LANGS].index(current_language)
         self._current_music_track = None
-        self.warm = None                                                    # nivel cuyas plataformas ya están horneadas
+        self.baking = self._scenery(get_city_for_level(min(30, self.progression.get_max_level())))   # fondo del menú
+        self.bake_progress = 0.0
+        self.loading_shown = False
 
     def _set_progression(self, progression):
         self.progression = progression
@@ -6983,12 +7073,35 @@ class Game:
             self.audio.play_music(track)
             self._current_music_track = track
 
+    @staticmethod
+    def _scenery(city_idx, platforms=()):
+        """Generador: hornea la ciudad y las plataformas en pasos cortos y entrega el avance 0..1."""
+        for k in ParallaxBackground(city_idx).bake():
+            yield k * (0.8 if platforms else 1.0)
+        t0 = time.perf_counter()
+        for i, plat in enumerate(platforms):
+            plat.ready(CityArt.active)
+            if time.perf_counter() - t0 > 0.03:
+                yield 0.8 + 0.2 * i / len(platforms)
+                t0 = time.perf_counter()
+
+    def _bake_step(self):
+        """Un paso del escenario pendiente; False cuando no queda nada."""
+        step = next(self.baking, None)
+        self.bake_progress = 1.0 if step is None else step
+        return step is not None
+
+    def _finish_baking(self):
+        while self._bake_step():
+            pass
+
     def _start_level(self, level_num):
         self.current_level_num = level_num
         self.current_city_idx = get_city_for_level(level_num)
         city = CITY_DATA[self.current_city_idx]
         self.current_level = self.level_generator.generate(self.current_city_idx, level_num)
         self.parallax = ParallaxBackground(self.current_city_idx)
+        self.baking = self._scenery(self.current_city_idx, self.current_level.platforms)
         self.camera.set_bounds(0, 0, self.current_level.width, self.current_level.height)
         self.player = Player(self.selected_char_class,
                              self.current_level.spawn_x, self.current_level.spawn_y)
@@ -7181,6 +7294,7 @@ class Game:
                 else:
                     target_level = first_level
                 self.cutscene.start(result)
+                self.baking = self._scenery(result)                         # se hornea detrás de la escena
                 self.current_city_idx = result
                 self.current_level_num = target_level
                 self.state = GameState.CUTSCENE
@@ -7268,6 +7382,7 @@ class Game:
                     next_city = get_city_for_level(next_level)
                     if next_city != self.current_city_idx:
                         self.cutscene.start(next_city)
+                        self.baking = self._scenery(next_city)
                         self.current_city_idx = next_city
                         self.current_level_num = next_level
                         self.state = GameState.CUTSCENE
@@ -7356,8 +7471,6 @@ class Game:
             self.city_map.update(dt)
 
         elif self.state == GameState.CUTSCENE:
-            if not CityArt.active or CityArt.active.idx != self.cutscene.city_idx:
-                ParallaxBackground(self.cutscene.city_idx)._bake()
             self.cutscene.update(dt)
             if not self.cutscene.active:
                 self._start_level(self.current_level_num)
@@ -7585,16 +7698,28 @@ class Game:
 
         pygame.display.flip()
 
+    def _render_loading(self, surface):
+        """La ciudad se arma capa por capa mientras sube la señal."""
+        self.parallax.draw(surface, self.camera, wait=False)
+        city = t(CITY_DATA[self.current_city_idx]["name_key"])
+        draw_hint(surface, f"{city} - {self.current_level_num}", HEIGHT // 2 - 20)
+        draw_hint(surface, t("loading"), HEIGHT // 2 + 20)
+        for i in range(5):
+            h = 10 + i * 9
+            r = pygame.Rect(WIDTH // 2 - 60 + i * 26, HEIGHT // 2 - 60 - h, 16, h)
+            pygame.draw.rect(surface, INK, r.inflate(4, 4))
+            pygame.draw.rect(surface, SIGNAL_GOOD if self.bake_progress > i / 5 else (74, 76, 100), r)
+        pygame.display.flip()
+
     def _render_gameplay(self, surface):
         if not self.current_level:
             surface.fill(SKY_DAY)
             return
+        self._finish_baking()                                               # run() ya lo hizo, salvo sin ventana
         self.parallax.draw(surface, self.camera)
-        if self.warm is not self.current_level:                             # todo el nivel se hornea al cargar, no al asomarse
-            self.warm = self.current_level
-            for plat in self.current_level.platforms:
-                plat.ready(self.parallax.art)
         FX.ambient(surface, self.camera, self.parallax.art)
+        for comp in self.current_level.competitors:
+            comp.draw_pylons(surface, self.camera)
         for plat in self.current_level.platforms:
             plat.draw(surface, self.camera)
         for cable in self.current_level.cables:
@@ -7639,11 +7764,8 @@ class Game:
         if not self.current_level:
             surface.fill((30, 20, 50))
             return
+        self._finish_baking()
         self.parallax.draw(surface, self.camera)
-        if self.warm is not self.current_level:                             # todo el nivel se hornea al cargar, no al asomarse
-            self.warm = self.current_level
-            for plat in self.current_level.platforms:
-                plat.ready(self.parallax.art)
         FX.ambient(surface, self.camera, self.parallax.art)
         for plat in self.current_level.platforms:
             plat.draw(surface, self.camera)
@@ -7684,12 +7806,21 @@ class Game:
         pending = 0.0
         while self.running:
             self.handle_events()
+            if self.state in (GameState.PLAYING, GameState.BOSS_FIGHT) and self._bake_step():
+                if self.bake_progress < 0.8 or self.loading_shown:
+                    self.loading_shown = True                                # si solo faltan plataformas son milésimas: sin parpadeo
+                    self._render_loading(self.screen)
+                self.clock.tick(FPS)
+                pending = 0.0
+                continue
+            self.loading_shown = False
             # Máximo 5 pasos por frame: si el equipo se atora, el juego se frena en vez de saltar
             pending = min(pending + self.clock.get_time() / 1000.0, 5.0 / FPS)
             while pending >= 1.0 / FPS:
                 self.update()
                 pending -= 1.0 / FPS
             self.render()
+            self._bake_step()                                               # menús y escenas: el fondo se arma mientras tanto
             self.clock.tick(FPS)
         pygame.quit()
         sys.exit()
