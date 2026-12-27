@@ -1293,8 +1293,8 @@ class TowerStrut(Platform):
     def __init__(self, x1, y1, x2, y2, thickness=16):
         min_x = min(x1, x2)
         min_y = min(y1, y2)
-        w = abs(x2 - x1) + thickness
-        h = abs(y2 - y1) + thickness
+        w = max(abs(x2 - x1), thickness)
+        h = max(abs(y2 - y1), thickness)
         super().__init__(min_x, min_y, w, h, SurfaceType.METAL)
         self.x1 = x1
         self.y1 = y1
@@ -1305,8 +1305,10 @@ class TowerStrut(Platform):
         self.length = math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
 
     def draw(self, surface, camera):
-        sx1, sy1 = camera.world_to_screen(self.x1, self.y1)
-        sx2, sy2 = camera.world_to_screen(self.x2, self.y2)
+        # El rect de colisión cuelga de y1: centrar la viga en él
+        half = self.thickness // 2
+        sx1, sy1 = camera.world_to_screen(self.x1, self.y1 + half)
+        sx2, sy2 = camera.world_to_screen(self.x2, self.y2 + half)
         if max(sx1, sx2) < -100 or min(sx1, sx2) > WIDTH + 100:
             return
         perp_x = -math.sin(self.angle) * self.thickness / 2
@@ -2167,8 +2169,8 @@ class Player:
         self.combo_timer = 0
 
     def get_rect(self):
-        return pygame.Rect(int(self.x - self.width // 2), int(self.y - self.height),
-                           self.width, self.height)
+        return pygame.Rect(int(self.x - self.width // 2), math.ceil(self.y) - self.height,
+                           self.width, self.height)  # ceil: medio píxel de caída ya toca el suelo
 
     def get_feet_rect(self):
         return pygame.Rect(int(self.x - self.width // 2), int(self.y - 4),
@@ -2189,6 +2191,8 @@ class Player:
             self.die()
 
     def die(self):
+        if not self.alive:
+            return
         self.alive = False
         self.lives -= 1
         self.character.anim_state = AnimState.DEATH
@@ -2305,6 +2309,8 @@ class Player:
                 cable.attach(self)
                 self.current_cable = cable
                 self.swinging = True
+                self.vx = 0
+                self.vy = 0
                 self.on_ground = False
                 return
         for pole in poles:
@@ -2351,8 +2357,8 @@ class Player:
             self.combo_timer -= dt
             if self.combo_timer <= 0:
                 self.combo_count = 0
-        self.character.update_special(dt / FPS)
-        self.character.update_animation(dt / FPS)
+        self.character.update_special(dt)
+        self.character.update_animation(dt)
         if self.climbing:
             self._update_climb_state()
             return
@@ -2405,14 +2411,18 @@ class Player:
             if not player_rect.colliderect(prect):
                 continue
             if axis == 'x':
-                if self.vx > 0:
+                pen_left = player_rect.right - prect.left
+                pen_right = prect.right - player_rect.left
+                if min(pen_left, pen_right) > abs(self.vx) + 1:
+                    continue  # ya estaba dentro (p. ej. al soltar un cable): lo saca el eje Y
+                if pen_left < pen_right:
                     self.x = prect.left - self.width // 2
                     self.vx = 0
                     if not self.on_ground and self.vy > 0:
                         self.on_wall = True
                         self.wall_dir = 1
                         self.vy = min(self.vy, WALL_SLIDE_SPEED)
-                elif self.vx < 0:
+                else:
                     self.x = prect.right + self.width // 2
                     self.vx = 0
                     if not self.on_ground and self.vy > 0:
@@ -2420,7 +2430,7 @@ class Player:
                         self.wall_dir = -1
                         self.vy = min(self.vy, WALL_SLIDE_SPEED)
             else:  # axis == 'y'
-                if self.vy >= 0:
+                if player_rect.bottom - prect.top < prect.bottom - player_rect.top:
                     # Aterrizando sobre el platform
                     self.y = prect.top
                     self.vy = 0
@@ -3719,7 +3729,7 @@ class LevelGenerator:
             elif plat_type == "wet":
                 p = WetConcrete(cursor_x, plat_y, plat_w, 30)
             elif plat_type == "tower":
-                p = TowerStrut(cursor_x, plat_y, plat_w, 16)
+                p = TowerStrut(cursor_x, plat_y, cursor_x + plat_w, plat_y, 16)
             else:
                 p = AntennaMount(cursor_x, plat_y, plat_w, 24)
             level.platforms.append(p)
@@ -6258,7 +6268,7 @@ class Game:
                         self.progression.record_excellent()
                         # Combo: cada EXCELLENT consecutivo en ventana corta sube el contador
                         self.player.combo_count += 1
-                        self.player.combo_timer = 180  # 3s @ 60fps
+                        self.player.combo_timer = 3.0  # segundos
                         # Pequeño shake + ráfaga de partículas para celebración visible
                         if hasattr(self, 'camera') and hasattr(self.camera, 'shake'):
                             self.camera.shake(4)
@@ -6329,8 +6339,7 @@ class Game:
                 self.state = GameState.MAIN_MENU
 
     def update(self):
-        dt = self.clock.get_time() / 1000.0
-        dt = min(dt, 0.05)
+        dt = 1.0 / FPS  # paso fijo: run() decide cuántos pasos tocan por frame
 
         # Music management based on state
         if self.state in (GameState.MAIN_MENU, GameState.CHAR_SELECT, GameState.CITY_MAP,
@@ -6389,7 +6398,7 @@ class Game:
             self.particles.update(dt)
             self.signal_level = self._compute_signal_level()
             self.hud.update(dt, self.player.score)
-            for comp in self.current_level.competitors:
+            for comp in list(self.current_level.competitors):
                 comp.update(dt)
                 comp_rect = comp.get_rect()
                 pl_rect = self.player.get_rect()
@@ -6398,7 +6407,7 @@ class Game:
                         self.player.vy = JUMP_FORCE * 0.7
                         self.player.score += BEAT_COMPETITOR
                         self.particles.emit_spark(comp.x + comp.width // 2, comp.y - comp.height)
-                        comp.x = -999
+                        self.current_level.competitors.remove(comp)
                     else:
                         self.player.take_damage(20)
                         self.level_damage_taken = True
@@ -6424,7 +6433,7 @@ class Game:
                 npc.check_proximity(self.player.x, self.player.y)
             for ip in self.current_level.install_points:
                 ip.update(dt)
-            self.time_remaining -= dt
+            self.time_remaining = max(0.0, self.time_remaining - dt)
             if self.time_remaining <= 0:
                 self.player.die()
             if not self.player.alive:
@@ -6433,6 +6442,8 @@ class Game:
                     if self.player.lives > 0:
                         self.player.respawn()
                         self.death_timer = 0.0
+                        if self.time_remaining <= 0:
+                            self.time_remaining = float(self.current_level.time_limit)
                     else:
                         self.game_over_screen.reset()
                         self.state = GameState.GAME_OVER
@@ -6650,9 +6661,14 @@ class Game:
                                  (WIDTH // 2 - 120, oy - 5, 240, 40), 2, border_radius=5)
 
     def run(self):
+        pending = 0.0
         while self.running:
             self.handle_events()
-            self.update()
+            # Máximo 5 pasos por frame: si el equipo se atora, el juego se frena en vez de saltar
+            pending = min(pending + self.clock.get_time() / 1000.0, 5.0 / FPS)
+            while pending >= 1.0 / FPS:
+                self.update()
+                pending -= 1.0 / FPS
             self.render()
             self.clock.tick(FPS)
         pygame.quit()
