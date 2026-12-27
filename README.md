@@ -60,10 +60,16 @@ Type in the main menu (type it again to turn it off):
 - **MIMOSA** → Perfect signal on all installs
 - **CAMBIUM** → Aurelio helper NPC appears by the first antenna and restores your health
 
+## Visual effects
+
+Options > Visual Effects: REDUCED turns off flashes, screen shake, trails and ambient motion. The setting is saved.
+How the look is built: [docs/visual-upgrade.md](docs/visual-upgrade.md).
+
 ## Self-check
 
 ```bash
 python test_bandwidth.py   # level reachability, physics, timers, saves, final boss
+python test_visual.py      # every screen and city draws, platform edges stay readable
 ```
 
 ## Credits

@@ -1,6 +1,6 @@
 # BAND//WIDTH: especificación de la mejora visual
 
-Base: `feef28a` (fix/playability, ya con los nombres de parodia). Prototipo: `bandwidth_game.py` en esta carpeta. Parche: `../patches/bandwidth_game.patch`, aplica limpio sobre esa base.
+Base: `feef28a` (fix/playability, ya con los nombres de parodia). Aplicada en la rama `feat/visual-upgrade`. Las secciones 1 a 7 son la especificación aprobada, con los valores del prototipo; la sección 8 dice qué cambió al integrarla.
 
 ## 1. La decisión
 
@@ -29,7 +29,7 @@ Se mantiene la década (indie de los 2010): vector limpio, contorno, luz atmosf�
 
 ## 3. Las 10 ciudades
 
-Los valores exactos están en `CITY_LOOK`, `RIDGES` y `LANDMARKS`, ya escritos y renderizados: `../shots/bw-10-ciudades.png` y `../shots/bw-fondos.png`. La tabla explica la intención; si difieren, mandan los datos.
+Los valores exactos están en `CITY_LOOK`, `RIDGES` y `LANDMARKS`. La tabla explica la intención; si difieren, mandan los datos.
 
 | # | Ciudad | Hora y luz | Cielo: cenit a horizonte | Bruma | Nubes (cobertura) | Materiales y techo | Hito y cerros | Partículas |
 |---|---|---|---|---|---|---|---|---|
@@ -73,11 +73,11 @@ Regla de luminancia: `lum` entre 0.38 y 0.50 de día, 0.055 de noche. No usar va
 | destellos de rayo y de golpe al jefe: opacidad máxima 40/255 | |
 | especial de MorXel: marco fijo en vez de destellos de pantalla completa | |
 
-**Pendiente: guardar el ajuste.** Hoy dura una sesión. Añadir `"reduced_effects"` a `SaveManager.data` y leerlo con `is True`, para que un guardado viejo o alterado no falle.
+**El ajuste se guarda** como `"reduced_effects"` y se lee con `is True`: un guardado viejo o alterado carga con efectos completos.
 
 ## 5. Rendimiento
 
-Apple M5, nivel 2, 900 cuadros, 3 corridas. Tiempo de CPU por cuadro, sin esperas por otros procesos (`../perf/bw-rendimiento-cpu.txt`):
+Apple M5, nivel 2, 900 cuadros, 3 corridas. Tiempo de CPU por cuadro, sin esperas por otros procesos:
 
 | | Antes | Después |
 |---|---|---|
@@ -115,7 +115,7 @@ Todo está en el parche. Se puede aplicar entero o por pasos; cada paso deja el 
 | # | Paso | Aceptación |
 |---|---|---|
 | 1 | Kit visual (`SECTION 4B`), `CITY_LOOK`, `RIDGES`, `LANDMARKS` | `test_bandwidth.py` pasa; dibujar no gasta el azar del juego |
-| 2 | `ParallaxBackground` | las 10 ciudades como en `bw-fondos.png`; mediana menor a 3 ms |
+| 2 | `ParallaxBackground` | las 10 ciudades como en la tabla de la sección 3; mediana menor a 3 ms |
 | 3 | Plataformas y horneado al cargar | peor canto de plataforma de 3:1 o más en las 10 ciudades |
 | 4 | Entidades y personajes por `ink_sprite` | 90 % o más del contorno a 3:1 en cada elemento |
 | 5 | `FxLayer`: aterrizaje, estela, instalación, ambiente | instalar una antena en cada ciudad sin excepciones |
@@ -126,7 +126,25 @@ Todo está en el parche. Se puede aplicar entero o por pasos; cada paso deja el 
 
 **Contrato de las piezas nuevas.** `ink_sprite(paint, w, h)` recibe una función que dibuja con `PEN` en coordenadas 1x. `_cached(clave, crear)` guarda el resultado. Para una ciudad nueva basta con añadir datos.
 
-## 8. Fuera de esta entrega
+## 8. Integración: lo que se añadió y lo que se desvió
 
-- Menú, mapa de ciudades, escenas, ayuda, créditos y minijuego de instalación conservan su dibujo actual. Los créditos ya usan los personajes nuevos.
-- El camión patrulla 200 px a cada lado aunque su azotea sea más corta y queda flotando. Ya ocurría; corregirlo cambia el juego.
+**Pantallas.** Usan el mismo lenguaje: la ciudad en curso de fondo (`backdrop`), placas oscuras con filo claro (`plate`), lo elegido en una banda ámbar con texto de tinta (`menu_list`), rótulos con contorno (`headline`) y personajes a mayor escala (`hero`) sobre una viga (`beam`).
+
+| Pantalla | Diseño |
+|---|---|
+| Menú | la cuadrilla desbloqueada sobre la viga y el cable de fibra en diagonal, como el arte del sitio |
+| Personaje | cada quien sobre su torre; los bloqueados son silueta y candado |
+| Mapa | América con las ciudades en su lugar; fibra tendida o ruta punteada; panel con postal, niveles, rival y peligro |
+| Instalación | traza de los últimos segundos y medidor con zonas rotuladas (no depende solo del color) |
+| Nivel completo / sin conexión | antena en línea con quien la instaló / antena caída y cable suelto |
+| Opciones, idioma, ayuda, pausa, créditos y escenas | mismo fondo y placas |
+
+**Camión rival.** Su patrulla mide 480 px aunque la azotea sea más corta. Cambiarla alteraría el juego, así que la camioneta viaja colgada de un teleférico: cable y torres con bruma, sin tinta, porque no se pisan. Ruta, choque y velocidad no cambian.
+
+**Noche.** En la ciudad final la tinta no recorta contra el cielo oscuro. Los sprites llevan ahí un hilo claro por fuera (`CityArt.night`).
+
+**Carga.** `ParallaxBackground.bake` hornea en 7 pasos. Menús y escenas adelantan trabajo entre cuadros; si el nivel llega antes, `run()` muestra la ciudad armándose con barras de señal. Cielo y sierra se componen por franjas para bajar el pico de memoria.
+
+**Desviación.** El retrato del HUD ahora es el personaje real (antes, una cara genérica de casco azul). El resto del HUD no cambia.
+
+**Pendiente.** El paso 9: probar en una laptop modesta real.
