@@ -61,13 +61,69 @@ def run(level, cls, frames=100):
             g.player.x, g.player.y = ip.x - 60, ip.y - 40
             g.camera.x, g.camera.y = max(0, ip.x - 640), max(0, min(480, ip.y - 360))
         g.update()
+        if f == 80:
+            g.player.character.special_active = False                       # las franjas de MorXel taparían la medición
         g.render()
         if f == 80:
             worst += [c for c in (edge_contrast(g, p) for p in g.current_level.platforms) if c]
     return g, worst
 
 
+def check_loading():
+    """La ciudad se hornea en pasos y cualquier avance se puede dibujar."""
+    B.CityArt.cache, B.CityArt.active = {}, None
+    g = B.Game()
+    g._start_level(4)
+    seen = 0
+    while g._bake_step():
+        g._render_loading(g.screen)
+        seen += 1
+    assert seen >= B.ParallaxBackground.STEPS and g.bake_progress == 1.0
+    assert all(p._art is B.CityArt.active for p in g.current_level.platforms)
+    g._start_level(5)                                                       # misma ciudad: solo plataformas
+    sky = B.CityArt.active.sky
+    g._finish_baking()
+    assert B.CityArt.active.sky is sky, "la ciudad no se vuelve a hornear"
+
+
+def check_screens():
+    """Todas las pantallas, en los tres idiomas, con y sin progreso, completas y con efectos reducidos."""
+    S = B.GameState
+    for n, lang in enumerate(B.STRINGS):
+        for done in (0, 14, 30):
+            B.Motion.reduced = done == 14
+            g = B.Game()
+            B.current_language = lang
+            for lv in range(1, done + 1):
+                g.progression.complete_level(lv, 500)
+            g.level_complete_screen.setup(1000, 800, 300, 2)
+            g.level_complete_screen.display_timer = 5
+            g.game_over_screen.timer = 2
+            for state in (S.BOOT, S.LANG_SELECT, S.MAIN_MENU, S.OPTIONS, S.CITY_MAP, S.CHAR_SELECT, S.LEVEL_COMPLETE,
+                          S.GAME_OVER, S.CREDITS, S.HELP):
+                g.state = state
+                g.render()
+            g.state = S.CITY_MAP
+            for city in range(10 if done == 30 and n == 0 else 1):
+                g.city_map.selected = city
+                g.render()
+            g.cutscene.start(n)
+            g.state = S.CUTSCENE
+            g.render()
+            g._start_level(1)
+            for state, result in ((S.INSTALLING, None), (S.INSTALLING, "WEAK"), (S.PAUSED, None)):
+                g.install_minigame.start()
+                g.install_minigame.locked, g.install_minigame.result = bool(result), result
+                g.state = state
+                g.render()
+    B.current_language, B.Motion.reduced = "ES", False
+
+
 if __name__ == "__main__":
+    check_loading()
+    print("OK carga por pasos")
+    check_screens()
+    print("OK pantallas en", *B.STRINGS)
     classes = list(B.CHARACTER_CLASSES.values())
     for reduced in (False, True):
         B.Motion.reduced = reduced
