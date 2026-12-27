@@ -28,7 +28,7 @@ import bandwidth_game as B
 assert B.SAVE_FILE.startswith(os.environ["BW_TEST_HOME"]), "no usar la partida real"
 DT = 1 / 60
 STEP = 6          # frames por decisión del planificador
-MAX_JUMP_PX = 50  # sacar al jugador de dentro de una plataforma: (48 + 50) / 2
+MAX_JUMP_PX = 30  # caída máxima 15 px; sprint 11 px más viento
 
 
 class Keys(dict):
@@ -141,6 +141,13 @@ def check_swing():
                 sides.add(cable.swing_angle > 0)
                 assert abs(cable.swing_angle) <= (math.pi / 2 if held else start) + 0.05, (dx, cable.swing_angle)
             assert held or len(sides) == 2, "no oscila"
+    # soltarse dentro de una plataforma: sale poco a poco, no de golpe
+    p, roof = B.Player(B.Rico, 200, 145), B.Platform(0, 100, 400, 50)
+    for _ in range(10):
+        oy = p.y
+        p.update([roof], [], [], DT)
+        assert abs(p.y - oy) < 20, f"empujón de {abs(p.y - oy):.0f}px"
+    assert p.y == 100 and p.on_ground
 
 
 def new_game():
@@ -158,6 +165,12 @@ def check_timers():
         g._start_level(1)
         for _ in range(60):
             g.update()
+        if cls is B.Rico:  # sin poste al alcance, Q no gasta el cooldown
+            poles, g.current_level.poles = g.current_level.poles, []
+            g._handle_key_down(pygame.K_q)
+            assert g.player.character.special_cooldown <= 0
+            g.current_level.poles = poles
+            g.player.x, g.player.y = poles[0].x - 200, poles[0].y - 60
         g._handle_key_down(pygame.K_q)
         c, frames = g.player.character, 0
         assert c.special_cooldown > 0, f"{c.name}: Q no activó el especial"
@@ -165,13 +178,35 @@ def check_timers():
             g.update()
             frames += 1
         assert abs(frames * DT - c.special_cooldown_max) < 0.1, (c.name, frames * DT)
-    g.player.combo_count, g.player.combo_timer = 2, 3.0
-    for _ in range(170):
+    # combo: lo otorga una instalación EXCELLENT y dura 3 s de juego
+    g._start_level(1)
+    g.current_level.competitors.clear()  # un golpe de camión corta el combo, y eso está bien
+    ip = g.current_level.install_points[0]
+    g.player.x, g.player.y = ip.x, ip.y
+    g._handle_key_down(pygame.K_e)
+    g.install_minigame.signal_dbm = -50
+    g._handle_key_down(pygame.K_SPACE)
+    while g.state == B.GameState.INSTALLING:
         g.update()
-    assert g.player.combo_count == 2
-    for _ in range(15):
+    for frames in range(1, 999):
+        assert g.player.combo_count == 1
         g.update()
-    assert g.player.combo_count == 0
+        if not g.player.combo_count:
+            break
+    assert abs(frames * DT - 3) < 0.1, f"combo {frames * DT:.2f}s"
+    # Vero: congela 3 s y mientras tanto el jammer no interfiere
+    g.selected_char_class = B.Vero
+    g._start_level(20)
+    jammer = g.current_level.jammers[0]
+    g.player.x, g.player.y = jammer.x - 60, jammer.y
+    assert jammer.get_signal_penalty(g.player.x, g.player.y) > 0
+    g._handle_key_down(pygame.K_q)
+    assert jammer.frozen and jammer.get_signal_penalty(g.player.x, g.player.y) == 0
+    for frames in range(1, 999):
+        g.update()
+        if not jammer.frozen:
+            break
+    assert abs(frames * DT - 3) < 0.1, f"congelado {frames * DT:.2f}s"
     # sin tiempo: una vida, no todas
     g.time_remaining = 0.01
     for _ in range(200):
@@ -236,7 +271,56 @@ def check_save():
         os.replace = replace
     g._complete_level()
     assert not g.save_failed and "2" in json.load(open(save))["progression"]["completed_levels"]
+    # partida nueva cuyo guardado falla: Continuar sigue con ella, no con la vieja
+    g.state = B.GameState.MAIN_MENU
+    g.menu_screen.selected = g.menu_screen.options.index("start")
+    g._handle_key_down(enter)
+    g._handle_key_down(enter)
+    new = g.progression
+    os.replace = lambda *a: (_ for _ in ()).throw(OSError("disco lleno"))
+    try:
+        g._start_level(1)
+        g._complete_level()
+    finally:
+        os.replace = replace
+    g.state = B.GameState.MAIN_MENU
+    g.menu_screen.selected = g.menu_screen.options.index("continue_game")
+    g._handle_key_down(enter)
+    assert g.progression is new and list(new.completed_levels) == [1]
+    # idioma: se guarda al cambiarlo, sin inventar ni perder progreso
+    for start in (None, before):
+        clean()
+        if start:
+            with open(save, "w") as f:
+                f.write(start)
+        B.current_language = "ES"
+        g = new_game()
+        g.state = B.GameState.OPTIONS
+        g.options_screen.lang_index, g.options_screen.selected = 1, g.options_screen.items.index("language")
+        g._handle_key_down(pygame.K_RIGHT)
+        g = B.Game()
+        assert B.current_language == "PT" and g.lang_screen.LANGS[g.lang_screen.selected][0] == "PT"
+        assert g.menu_screen.has_save == bool(start) == bool(g.progression.completed_levels)
+    B.current_language = "ES"
     clean()
+
+
+def check_boss_rules():
+    """Pausa y ayuda regresan a la pelea; caer al vacío mata."""
+    pygame.key.get_pressed = lambda: Keys()
+    g = new_game()
+    g._start_level(30)
+    for key, state in ((pygame.K_ESCAPE, B.GameState.PAUSED), (pygame.K_h, B.GameState.HELP)):
+        g._handle_key_down(key)
+        assert g.state == state
+        g.update()
+        g.render()
+        g._handle_key_down(key)
+        assert g.state == B.GameState.BOSS_FIGHT, state
+    g.player.x, g.player.y = -300, 900
+    for _ in range(120):
+        g.update()
+    assert not g.player.alive and g.player.lives == 2
 
 
 def fight_boss(seed=0, on_frame=None):
@@ -298,6 +382,6 @@ if __name__ == "__main__":
     print("OK niveles: antenas y salida alcanzables en los 30")
     assert worst <= MAX_JUMP_PX, f"teletransporte de {worst:.0f}px"
     print(f"OK sin teletransportes: mayor movimiento en un frame {worst:.0f}px")
-    for check in (check_swing, check_timers, check_save, check_boss):
+    for check in (check_swing, check_timers, check_save, check_boss_rules, check_boss):
         check()
         print("OK", check.__name__)
