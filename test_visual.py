@@ -48,7 +48,7 @@ def door_mask(g, is_open):
     sprite = B.exit_door(is_open)
     x, y = g.camera.world_to_screen(*g.exit_zone_rect.midbottom)
     s = pygame.Surface((B.WIDTH, B.HEIGHT), pygame.SRCALPHA)
-    s.blit(sprite, (x - 50, y - 124))
+    s.blit(sprite, (x - 58, y - 124))
     return pygame.surfarray.array_alpha(s) > 128
 
 
@@ -232,7 +232,7 @@ def check_swap_warning():
             for on in (False, True):
                 g.boss_fight.controls_swapped = on
                 g.render()
-                assert (g.screen.get_at((B.WIDTH // 2 - 120, B.HUD.STRIP_H + 14))[:3] == B.AMBER) is on
+                assert (g.screen.get_at((B.WIDTH // 2 - 120, B.HUD.STRIP_H + 4))[:3] == B.AMBER) is on
     B.current_language, B.Motion.reduced = "ES", False
 
 

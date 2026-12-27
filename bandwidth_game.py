@@ -3990,7 +3990,7 @@ class NPCClient:
         dist = math.sqrt(dx * dx + dy * dy)
         if dist < self.speak_distance and not self.has_spoken:
             self.has_spoken = True
-            self.bubble = SpeechBubble(self.line, self.x, self.y - 30, BubbleType.SPEECH, 4.0)
+            self.bubble = SpeechBubble(self.line, self.x, self.y - 30 + self.window_dy * self.in_window, BubbleType.SPEECH, 4.0)
             return True
         return False
 
@@ -4001,7 +4001,7 @@ class NPCClient:
     def update(self, dt):
         self.wave_phase += 0.03
         if self.bubble:
-            self.bubble.update(dt, self.x, self.y - 30)
+            self.bubble.update(dt, self.x, self.y - 30 + self.window_dy * self.in_window)
             if not self.bubble.visible:
                 self.bubble = None
 
@@ -4446,7 +4446,7 @@ class LevelGenerator:
             nx, ny = max(home.rect.left + 28, min(home.rect.right - 28, nx)), home.rect.top
             in_win = self.rng.random() < 0.3 and isinstance(home, (Rooftop, WetConcrete))   # ventana solo en fachada
             npc = NPCClient(nx, ny, in_window=in_win)
-            npc.window_dy = home.rect.height + 64
+            npc.window_dy = max(home.rect.height, 40) + 64                  # su globo queda bajo el filo de la losa
             level.npcs.append(npc)
         return level
 
@@ -7071,21 +7071,20 @@ class BossFight:
             write(surface, line, 26, HUD.TEXT, cx - w // 2, 63)
         else:
             write(surface, line, 26, HUD.TEXT, cx, 63, 0.5)
-        y = HUD.STRIP_H + 34
         if self.controls_swapped:
-            txt = get_font(36).render(t("swapped"), True, INK)
-            box = pygame.Rect(0, 0, txt.get_width() + 86, 46)
-            box.center = (cx, y)
-            pygame.draw.rect(surface, INK, box.inflate(6, 6))
+            txt = get_font(28).render(t("swapped"), True, INK)
+            box = pygame.Rect(0, HUD.STRIP_H, txt.get_width() + 66, 31)     # pegada a la franja: no tapa el carril alto
+            box.centerx = cx
+            pygame.draw.rect(surface, INK, (box.x - 3, box.y, box.w + 6, box.h + 3))
             pygame.draw.rect(surface, AMBER, box)
-            swap_icon(surface, box.x + 32, box.centery, 1.1)
-            surface.blit(txt, (box.x + 64, box.y + 12))
+            swap_icon(surface, box.x + 26, box.centery, 0.9)
+            surface.blit(txt, (box.x + 50, box.y + 7))
             if player.alive:
                 px, py = camera.world_to_screen(player.x, player.y - 108)
                 pygame.draw.circle(surface, INK, (px, py), 23)
                 pygame.draw.circle(surface, AMBER, (px, py), 20)
                 swap_icon(surface, px, py)
-        if self.hint_time > 0 and not self.phase_transition:                # abajo: arriba están las antenas y los camiones
+        if self.hint_time > 0 and not self.phase_transition and not self.controls_swapped:                # abajo: arriba están las antenas y los camiones
             draw_hint(surface, t(f"boss_hint_{self.phase}"), HEIGHT - 40)
 
 
@@ -7859,6 +7858,7 @@ class Game:
     def _draw_exit(self, surface):
         """Caseta de azotea: cerrada mientras falten antenas; luego abierta, con letrero y flecha."""
         x, y = self.camera.world_to_screen(*self.exit_zone_rect.midbottom)
+        x -= 8                                                              # solo el dibujo: el letrero cabe completo
         if not -80 < x < WIDTH + 80:
             return
         is_open = all(ip.completed for ip in self.current_level.install_points)
