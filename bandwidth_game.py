@@ -138,6 +138,42 @@ class BubbleType(Enum):
 STRINGS = {
     "EN": {
         "title": "BAND//WIDTH",
+        "boot_skip": "ENTER: skip",
+        "menu_help": "H: Help",
+        "subtitle": "A WISP Telecom Platformer",
+        "levels_range": "Levels",
+        "rival": "Rival",
+        "hazard": "Hazard",
+        "hz_heat": "Heat",
+        "hz_smog": "Smog",
+        "hz_drones": "Drones",
+        "hz_vertical": "Heights",
+        "hz_skyscrapers": "Skyscrapers",
+        "hz_altitude": "Altitude",
+        "hz_wind": "Wind",
+        "hz_hurricane": "Hurricane",
+        "hz_all": "Everything",
+        "installs": "Installs",
+        "time_bonus": "Time bonus",
+        "no_damage_bonus": "No-damage bonus",
+        "next_level": "Press ENTER for next level",
+        "scoring": "SCORING",
+        "sc_excellent": "Excellent install",
+        "sc_good": "Good install",
+        "sc_competitor": "Beat competitor",
+        "sc_jammer": "Jammer destroyed",
+        "options_hint": "LEFT/RIGHT to adjust  |  ENTER to select",
+        "boss_name": "THE LORD OF SPECTRUM",
+        "phase": "Phase",
+        "antennas": "Antennas",
+        "desc_rico": "Cable Whip: pulls him to poles",
+        "desc_vero": "Scan: freezes jammers",
+        "desc_aurelio": "Ghost relay antenna",
+        "desc_morxel": "Reboot: shuts obstacles down",
+        "unlock_rico": "Available from start",
+        "unlock_vero": "Complete Mexico City (level 6)",
+        "unlock_aurelio": "Complete São Paulo (level 15)",
+        "unlock_morxel": "Beat the final boss (level 30)",
         "code_wispa": "+25% speed!",
         "code_mimosa": "perfect signal!",
         "code_cambium": "Don Aurelio is here to help!",
@@ -227,6 +263,42 @@ STRINGS = {
     },
     "ES": {
         "title": "BAND//WIDTH",
+        "boot_skip": "ENTER: saltar",
+        "menu_help": "H: Ayuda",
+        "subtitle": "Un juego de plataformas WISP",
+        "levels_range": "Niveles",
+        "rival": "Rival",
+        "hazard": "Peligro",
+        "hz_heat": "Calor",
+        "hz_smog": "Smog",
+        "hz_drones": "Drones",
+        "hz_vertical": "Alturas",
+        "hz_skyscrapers": "Rascacielos",
+        "hz_altitude": "Altitud",
+        "hz_wind": "Viento",
+        "hz_hurricane": "Huracán",
+        "hz_all": "Todo",
+        "installs": "Instalaciones",
+        "time_bonus": "Bono de tiempo",
+        "no_damage_bonus": "Bono sin daño",
+        "next_level": "Presiona ENTER para el siguiente nivel",
+        "scoring": "PUNTOS",
+        "sc_excellent": "Instalación excelente",
+        "sc_good": "Instalación buena",
+        "sc_competitor": "Vencer al competidor",
+        "sc_jammer": "Jammer destruido",
+        "options_hint": "IZQ/DER para ajustar  |  ENTER para elegir",
+        "boss_name": "EL SEÑOR DEL ESPECTRO",
+        "phase": "Fase",
+        "antennas": "Antenas",
+        "desc_rico": "Látigo: lo jala a los postes",
+        "desc_vero": "Escaneo: congela jammers",
+        "desc_aurelio": "Antena fantasma de relevo",
+        "desc_morxel": "Reinicio: apaga obstáculos",
+        "unlock_rico": "Disponible desde el inicio",
+        "unlock_vero": "Completa CDMX (nivel 6)",
+        "unlock_aurelio": "Completa São Paulo (nivel 15)",
+        "unlock_morxel": "Vence al jefe final (nivel 30)",
         "code_wispa": "¡+25% de velocidad!",
         "code_mimosa": "¡señal perfecta!",
         "code_cambium": "¡Don Aurelio viene a ayudar!",
@@ -241,51 +313,51 @@ STRINGS = {
         "paused": "PAUSA",
         "resume": "REANUDAR",
         "game_over": "FIN DEL JUEGO",
-        "level_complete": "NIVEL COMPLETO!",
-        "excellent": "EXCELENTE!",
+        "level_complete": "¡NIVEL COMPLETO!",
+        "excellent": "¡EXCELENTE!",
         "good": "BIEN",
-        "weak": "SENAL DEBIL",
+        "weak": "SEÑAL DÉBIL",
         "lives": "VIDAS",
         "score": "PUNTAJE",
         "time_label": "TIEMPO",
         "install_prompt": "Presiona E para instalar antena",
         "skip": "Presiona ENTER para saltar",
-        "connection_lost": "CONEXION PERDIDA",
+        "connection_lost": "CONEXIÓN PERDIDA",
         "press_start": "Presiona ENTER para iniciar",
         "language_select": "SELECCIONAR IDIOMA",
         "controls": "CONTROLES",
         "back": "VOLVER",
-        "city_cdmx": "Ciudad de Mexico",
+        "city_cdmx": "Ciudad de México",
         "city_monterrey": "Monterrey",
         "city_guadalajara": "Guadalajara",
         "city_tijuana": "Tijuana",
         "city_dallas": "Dallas",
         "city_chicago": "Chicago",
-        "city_rio": "Rio de Janeiro",
+        "city_rio": "Río de Janeiro",
         "city_sao_paulo": "São Paulo",
         "city_bogota": "Bogotá",
         "city_buenos_aires": "Buenos Aires",
         "city_miami": "Miami",
         "city_final": "Enfrentamiento Final",
-        "signal_strength": "FUERZA DE SENAL",
+        "signal_strength": "FUERZA DE SEÑAL",
         "installing": "INSTALANDO...",
-        "press_space_lock": "Presiona ESPACIO para fijar senal",
+        "press_space_lock": "Presiona ESPACIO para fijar señal",
         "retry": "REINTENTAR",
-        "main_menu": "MENU PRINCIPAL",
-        "unlocked": "PERSONAJE DESBLOQUEADO!",
+        "main_menu": "MENÚ PRINCIPAL",
+        "unlocked": "¡PERSONAJE DESBLOQUEADO!",
         "locked": "BLOQUEADO",
         "speed": "VELOCIDAD",
         "jump_stat": "SALTO",
         "grip": "AGARRE",
-        "install_skill": "INSTALACION",
+        "install_skill": "INSTALACIÓN",
         "special": "ESPECIAL",
         "loading": "CARGANDO...",
-        "checkpoint": "PUNTO DE CONTROL!",
-        "bonus": "BONUS!",
-        "perfect": "PERFECTO!",
-        "combo": "COMBO!",
-        "rain_warning": "Lluvia en camino!",
-        "wind_warning": "Vientos fuertes!",
+        "checkpoint": "¡PUNTO DE CONTROL!",
+        "bonus": "¡BONUS!",
+        "perfect": "¡PERFECTO!",
+        "combo": "¡COMBO!",
+        "rain_warning": "¡Lluvia en camino!",
+        "wind_warning": "¡Vientos fuertes!",
         "help_title": "CONTROLES E INSTRUCCIONES",
         "help_move": "WASD / Flechas - Mover",
         "help_jump": "ESPACIO - Saltar / Doble Salto",
@@ -294,28 +366,64 @@ STRINGS = {
         "help_special": "Q - Habilidad Especial",
         "help_pause": "ESC - Pausa",
         "help_fullscreen": "F - Pantalla Completa",
-        "help_skip": "TAB - Saltar Dialogo / Escena",
+        "help_skip": "TAB - Saltar Diálogo / Escena",
         "help_info": "H - Esta Pantalla de Ayuda",
-        "help_howto_title": "COMO JUGAR",
-        "help_howto_1": "Corre por techos, sube postes y columpia en cables de fibra.",
-        "help_howto_2": "Instala antenas en los puntos marcados — sincroniza la senal!",
+        "help_howto_title": "CÓMO JUGAR",
+        "help_howto_1": "Corre por techos, sube postes y colúmpiate en cables de fibra.",
+        "help_howto_2": "Instala antenas en los puntos marcados — ¡sincroniza la señal!",
         "help_howto_3": "Evita competidores, jammers RF y mal clima.",
-        "help_howto_4": "Cada personaje tiene una habilidad especial unica (tecla Q).",
+        "help_howto_4": "Cada personaje tiene una habilidad especial única (tecla Q).",
         "help_howto_5": "Llega al final de cada nivel para avanzar a la siguiente ciudad.",
         "help_press_close": "Presiona H o ESC para cerrar",
         "options_title": "OPCIONES",
-        "opt_music_vol": "Volumen Musica",
+        "opt_music_vol": "Volumen Música",
         "opt_sfx_vol": "Volumen Efectos",
         "opt_language": "Idioma",
         "opt_fullscreen": "Pantalla Completa",
-        "opt_screenshake": "Vibracion de Pantalla",
-        "opt_on": "SI",
+        "opt_screenshake": "Vibración de Pantalla",
+        "opt_on": "SÍ",
         "opt_off": "NO",
-        "opt_back": "Volver al Menu",
-        "opt_credits": "Creditos",
+        "opt_back": "Volver al Menú",
+        "opt_credits": "Créditos",
     },
     "PT": {
         "title": "BAND//WIDTH",
+        "boot_skip": "ENTER: pular",
+        "menu_help": "H: Ajuda",
+        "subtitle": "Um jogo de plataforma WISP",
+        "levels_range": "Níveis",
+        "rival": "Rival",
+        "hazard": "Perigo",
+        "hz_heat": "Calor",
+        "hz_smog": "Poluição",
+        "hz_drones": "Drones",
+        "hz_vertical": "Alturas",
+        "hz_skyscrapers": "Arranha-céus",
+        "hz_altitude": "Altitude",
+        "hz_wind": "Vento",
+        "hz_hurricane": "Furacão",
+        "hz_all": "Tudo",
+        "installs": "Instalações",
+        "time_bonus": "Bônus de tempo",
+        "no_damage_bonus": "Bônus sem dano",
+        "next_level": "Pressione ENTER para o próximo nível",
+        "scoring": "PONTOS",
+        "sc_excellent": "Instalação excelente",
+        "sc_good": "Instalação boa",
+        "sc_competitor": "Vencer concorrente",
+        "sc_jammer": "Jammer destruído",
+        "options_hint": "ESQ/DIR para ajustar  |  ENTER para escolher",
+        "boss_name": "O SENHOR DO ESPECTRO",
+        "phase": "Fase",
+        "antennas": "Antenas",
+        "desc_rico": "Chicote: puxa até os postes",
+        "desc_vero": "Scan: congela jammers",
+        "desc_aurelio": "Antena fantasma de relé",
+        "desc_morxel": "Reinício: desliga obstáculos",
+        "unlock_rico": "Disponível desde o início",
+        "unlock_vero": "Complete CDMX (nível 6)",
+        "unlock_aurelio": "Complete São Paulo (nível 15)",
+        "unlock_morxel": "Vença o chefe final (nível 30)",
         "code_wispa": "+25% de velocidade!",
         "code_mimosa": "sinal perfeito!",
         "code_cambium": "Don Aurelio veio ajudar!",
@@ -325,26 +433,26 @@ STRINGS = {
         "start": "NOVO JOGO",
         "continue_game": "CONTINUAR",
         "select_char": "ESCOLHER PERSONAGEM",
-        "options": "OPCOES",
+        "options": "OPÇÕES",
         "quit": "SAIR",
         "paused": "PAUSADO",
         "resume": "RETOMAR",
         "game_over": "FIM DE JOGO",
-        "level_complete": "NIVEL COMPLETO!",
+        "level_complete": "NÍVEL COMPLETO!",
         "excellent": "EXCELENTE!",
         "good": "BOM",
         "weak": "SINAL FRACO",
         "lives": "VIDAS",
-        "score": "PONTUACAO",
+        "score": "PONTUAÇÃO",
         "time_label": "TEMPO",
         "install_prompt": "Pressione E para instalar antena",
         "skip": "Pressione ENTER para pular",
-        "connection_lost": "CONEXAO PERDIDA",
+        "connection_lost": "CONEXÃO PERDIDA",
         "press_start": "Pressione ENTER para iniciar",
         "language_select": "SELECIONAR IDIOMA",
         "controls": "CONTROLES",
         "back": "VOLTAR",
-        "city_cdmx": "Cidade do Mexico",
+        "city_cdmx": "Cidade do México",
         "city_monterrey": "Monterrey",
         "city_guadalajara": "Guadalajara",
         "city_tijuana": "Tijuana",
@@ -356,52 +464,52 @@ STRINGS = {
         "city_buenos_aires": "Buenos Aires",
         "city_miami": "Miami",
         "city_final": "Confronto Final",
-        "signal_strength": "FORCA DO SINAL",
+        "signal_strength": "FORÇA DO SINAL",
         "installing": "INSTALANDO...",
-        "press_space_lock": "Pressione ESPACO para travar sinal",
+        "press_space_lock": "Pressione ESPAÇO para travar sinal",
         "retry": "TENTAR NOVAMENTE",
         "main_menu": "MENU PRINCIPAL",
         "unlocked": "PERSONAGEM DESBLOQUEADO!",
         "locked": "BLOQUEADO",
         "speed": "VELOCIDADE",
         "jump_stat": "PULO",
-        "grip": "ADERENCIA",
-        "install_skill": "INSTALACAO",
+        "grip": "ADERÊNCIA",
+        "install_skill": "INSTALAÇÃO",
         "special": "ESPECIAL",
         "loading": "CARREGANDO...",
         "checkpoint": "CHECKPOINT!",
-        "bonus": "BONUS!",
+        "bonus": "BÔNUS!",
         "perfect": "PERFEITO!",
         "combo": "COMBO!",
         "rain_warning": "Chuva chegando!",
         "wind_warning": "Ventos fortes!",
-        "help_title": "CONTROLES E INSTRUCOES",
+        "help_title": "CONTROLES E INSTRUÇÕES",
         "help_move": "WASD / Setas - Mover",
-        "help_jump": "ESPACO - Pular / Pulo Duplo",
+        "help_jump": "ESPAÇO - Pular / Pulo Duplo",
         "help_sprint": "SHIFT - Correr",
         "help_interact": "E - Interagir / Instalar Antena",
         "help_special": "Q - Habilidade Especial",
         "help_pause": "ESC - Pausar",
         "help_fullscreen": "F - Tela Cheia",
-        "help_skip": "TAB - Pular Dialogo / Cena",
+        "help_skip": "TAB - Pular Diálogo / Cena",
         "help_info": "H - Esta Tela de Ajuda",
         "help_howto_title": "COMO JOGAR",
         "help_howto_1": "Corra pelos telhados, suba postes e balance nos cabos de fibra.",
         "help_howto_2": "Instale antenas nos pontos marcados — sincronize o sinal!",
         "help_howto_3": "Evite concorrentes, jammers RF e mau tempo.",
-        "help_howto_4": "Cada personagem tem uma habilidade especial unica (tecla Q).",
-        "help_howto_5": "Chegue ao final de cada nivel para avancar para a proxima cidade.",
+        "help_howto_4": "Cada personagem tem uma habilidade especial única (tecla Q).",
+        "help_howto_5": "Chegue ao final de cada nível para avançar para a próxima cidade.",
         "help_press_close": "Pressione H ou ESC para fechar",
-        "options_title": "OPCOES",
-        "opt_music_vol": "Volume Musica",
+        "options_title": "OPÇÕES",
+        "opt_music_vol": "Volume Música",
         "opt_sfx_vol": "Volume Efeitos",
         "opt_language": "Idioma",
         "opt_fullscreen": "Tela Cheia",
-        "opt_screenshake": "Vibracao de Tela",
+        "opt_screenshake": "Vibração de Tela",
         "opt_on": "SIM",
-        "opt_off": "NAO",
+        "opt_off": "NÃO",
         "opt_back": "Voltar ao Menu",
-        "opt_credits": "Creditos",
+        "opt_credits": "Créditos",
     },
 }
 
@@ -1428,9 +1536,6 @@ class AntennaMount(Platform):
 
     def __init__(self, x, y, w=40, h=10):
         super().__init__(x, y, w, h, SurfaceType.ANTENNA)
-        self.active = True
-        self.installed = False
-        self.glow_phase = random.uniform(0, math.pi * 2)
 
     def draw(self, surface, camera):
         sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
@@ -1458,48 +1563,6 @@ class AntennaMount(Platform):
         pygame.draw.line(surface, (60, 60, 60), (sx + w - 2, sy + h // 2), (sx + w + 3, sy + h // 2), 2)
         # Frame
         pygame.draw.rect(surface, (55, 65, 75), (sx, sy, w, h), 2)
-
-        if self.active and not self.installed:
-            self.glow_phase += 0.08
-            glow_intensity = int(128 + 127 * math.sin(self.glow_phase))
-            indicator_color = (0, glow_intensity, int(glow_intensity * 0.6))
-            cx = sx + w // 2
-            cy = sy - 8
-            # Pulsing indicator
-            pygame.draw.circle(surface, indicator_color, (cx, cy), 6)
-            pygame.draw.circle(surface, (0, 255, 150), (cx, cy), 6, 1)
-            # Expanding rings
-            for ring in range(3):
-                ring_phase = (self.glow_phase + ring * 2.1) % 6.28
-                ring_size = int(10 + 6 * math.sin(ring_phase * 0.5))
-                ring_alpha = int(80 * max(0, math.sin(ring_phase * 0.5)))
-                if ring_alpha > 5:
-                    ring_surf = pygame.Surface((ring_size * 2 + 2, ring_size * 2 + 2), pygame.SRCALPHA)
-                    pygame.draw.circle(ring_surf, (0, 200, 100, ring_alpha),
-                                      (ring_size + 1, ring_size + 1), ring_size, 1)
-                    surface.blit(ring_surf, (cx - ring_size - 1, cy - ring_size - 1))
-            # "INSTALL" text hint
-            if int(self.glow_phase * 2) % 3 != 0:
-                hint_font = get_font(16)
-                hint = hint_font.render("E", True, (0, 255, 150))
-                surface.blit(hint, (cx - hint.get_width() // 2, cy - 20))
-        elif self.installed:
-            cx = sx + w // 2
-            cy = sy - 14
-            # Sector antenna panel
-            pygame.draw.rect(surface, (185, 185, 195), (cx - 5, sy - 28, 10, 28))
-            pygame.draw.rect(surface, (160, 160, 170), (cx - 5, sy - 28, 10, 28), 2)
-            # Panel face with slots
-            for slot_y in range(sy - 26, sy - 4, 5):
-                pygame.draw.line(surface, (140, 140, 150), (cx - 3, slot_y), (cx + 3, slot_y), 1)
-            # Top cap
-            pygame.draw.rect(surface, (170, 170, 180), (cx - 6, sy - 30, 12, 4))
-            # Signal indicator light
-            pygame.draw.circle(surface, SIGNAL_GOOD, (cx, sy - 32), 3)
-            pygame.draw.circle(surface, (0, 200, 80), (cx, sy - 32), 3, 1)
-            # Mounting bracket
-            pygame.draw.line(surface, (120, 120, 130), (cx - 5, sy - 10), (cx - 8, sy), 2)
-            pygame.draw.line(surface, (120, 120, 130), (cx + 5, sy - 10), (cx + 8, sy), 2)
 
 
 # ============================================================
@@ -2806,8 +2869,8 @@ class SpeechBubble:
             bx = 5
         if bx + bw > WIDTH - 5:
             bx = WIDTH - bw - 5
-        if by < 5:
-            by = 5
+        if by < HUD.STRIP_H + 5:
+            by = HUD.STRIP_H + 5
         bubble_surf = pygame.Surface((bw + 4, bh + 4), pygame.SRCALPHA)
         alpha = min(255, int(255 * min(1.0, self.timer / 0.5)))
         if self.bubble_type == BubbleType.SPEECH:
@@ -3355,33 +3418,89 @@ class InstallationMinigame:
 # ============================================================
 # SECTION 12: NPC CLIENTS
 # ============================================================
-NPC_LINES = [
-    "YouTube no carga en 4K!",
-    "Puede venir ahorita? Son las 11:47pm",
-    "Mi vecino tiene mejor senal, lo vi en Facebook",
-    "El WiFi llega al bano? Es importante",
-    "Antes pagaba menos y tenia... bueno, lo mismo, pero me quejo igual",
-    "Cuando van a poner fibra? Llevo 3 anos preguntando",
-    "Mi hijo dice que necesita 1 Gbps para Fortnite",
-    "La antena esa no da cancer, verdad?",
-    "Se me cae el Zoom cada 5 minutos!",
-    "Quiero velocidad de 100 megas pero pagar plan de 10",
-    "Mi router se reinicia solo a las 3am",
-    "El Internet se pone lento cuando llueve, por que?",
-    "Pueden poner la antena donde no se vea? Es que es fea",
-    "Mi cunado dice que las antenas espantan a las palomas",
-    "Netflix dice que mi conexion es lenta, sera?",
-    "El vecino se roba mi WiFi, pueden ponerle seguridad?",
-    "Por que no me llegan los 100 megas por WiFi si mi plan es de 100?",
-    "Oiga, y si pongo papel aluminio en el router?",
-    "Mi nieto dice que necesitamos mesh, que es eso?",
-    "Se puede conectar la lavadora al WiFi?",
-    "A que hora es mas rapido el Internet?",
-    "Pueden venir el domingo a las 7am?",
-    "La senal no llega al cuarto del fondo, el de 50 metros",
-    "Mi perro le ladra al router, sera la radiacion?",
-    "Quiero Internet sin cables, sin antena y sin pagar",
-]
+NPC_LINES = {
+    "EN": [
+        "YouTube won't load in 4K!",
+        "Can you come right now? It's 11:47 pm",
+        "My neighbor gets better signal, I saw it on Facebook",
+        "Does the WiFi reach the bathroom? It's important",
+        "I used to pay less and had... well, the same, but I complain anyway",
+        "When is fiber coming? I've been asking for 3 years",
+        "My son says he needs 1 Gbps for Fortnite",
+        "That antenna doesn't cause cancer, right?",
+        "My Zoom drops every 5 minutes!",
+        "I want 100 megs but at the 10 meg price",
+        "My router restarts by itself at 3 am",
+        "Why does the Internet slow down when it rains?",
+        "Can you put the antenna out of sight? It's kind of ugly",
+        "My brother-in-law says antennas scare the pigeons away",
+        "Netflix says my connection is slow, is it?",
+        "My neighbor steals my WiFi, can you lock it?",
+        "Why don't I get 100 megs on WiFi if my plan is 100?",
+        "Hey, what if I wrap the router in foil?",
+        "My grandson says we need mesh, what's that?",
+        "Can I connect the washing machine to the WiFi?",
+        "What time is the Internet fastest?",
+        "Can you come on Sunday at 7 am?",
+        "No signal in the back room, the one 50 meters away",
+        "My dog barks at the router, is it the radiation?",
+        "I want Internet with no cables, no antenna and no bill",
+    ],
+    "ES": [
+        "¡YouTube no carga en 4K!",
+        "¿Puede venir ahorita? Son las 11:47 pm",
+        "Mi vecino tiene mejor señal, lo vi en Facebook",
+        "¿El WiFi llega al baño? Es importante",
+        "Antes pagaba menos y tenía... bueno, lo mismo, pero me quejo igual",
+        "¿Cuándo van a poner fibra? Llevo 3 años preguntando",
+        "Mi hijo dice que necesita 1 Gbps para Fortnite",
+        "La antena esa no da cáncer, ¿verdad?",
+        "¡Se me cae el Zoom cada 5 minutos!",
+        "Quiero velocidad de 100 megas pero pagar plan de 10",
+        "Mi router se reinicia solo a las 3 am",
+        "¿Por qué el Internet se pone lento cuando llueve?",
+        "¿Pueden poner la antena donde no se vea? Es que es fea",
+        "Mi cuñado dice que las antenas espantan a las palomas",
+        "Netflix dice que mi conexión es lenta, ¿será?",
+        "El vecino se roba mi WiFi, ¿pueden ponerle seguridad?",
+        "¿Por qué no me llegan los 100 megas por WiFi si mi plan es de 100?",
+        "Oiga, ¿y si pongo papel aluminio en el router?",
+        "Mi nieto dice que necesitamos mesh, ¿qué es eso?",
+        "¿Se puede conectar la lavadora al WiFi?",
+        "¿A qué hora es más rápido el Internet?",
+        "¿Pueden venir el domingo a las 7 am?",
+        "La señal no llega al cuarto del fondo, el de 50 metros",
+        "Mi perro le ladra al router, ¿será la radiación?",
+        "Quiero Internet sin cables, sin antena y sin pagar",
+    ],
+    "PT": [
+        "O YouTube não carrega em 4K!",
+        "Pode vir agora? São 11:47 da noite",
+        "Meu vizinho tem sinal melhor, vi no Facebook",
+        "O WiFi chega no banheiro? É importante",
+        "Antes eu pagava menos e tinha... bom, o mesmo, mas reclamo igual",
+        "Quando vão colocar fibra? Pergunto há 3 anos",
+        "Meu filho diz que precisa de 1 Gbps para o Fortnite",
+        "Essa antena não dá câncer, né?",
+        "Meu Zoom cai a cada 5 minutos!",
+        "Quero 100 megas pagando o plano de 10",
+        "Meu roteador reinicia sozinho às 3 da manhã",
+        "Por que a Internet fica lenta quando chove?",
+        "Dá para esconder a antena? É que ela é feia",
+        "Meu cunhado diz que as antenas espantam os pombos",
+        "A Netflix diz que minha conexão é lenta, será?",
+        "O vizinho rouba meu WiFi, dá para pôr segurança?",
+        "Por que não chegam 100 megas no WiFi se meu plano é de 100?",
+        "Ei, e se eu puser papel-alumínio no roteador?",
+        "Meu neto diz que precisamos de mesh, o que é isso?",
+        "Dá para ligar a máquina de lavar no WiFi?",
+        "A que horas a Internet é mais rápida?",
+        "Podem vir no domingo às 7 da manhã?",
+        "O sinal não chega no quarto dos fundos, o de 50 metros",
+        "Meu cachorro late para o roteador, será a radiação?",
+        "Quero Internet sem cabos, sem antena e sem pagar",
+    ],
+}
 
 
 class NPCClient:
@@ -3391,7 +3510,7 @@ class NPCClient:
         self.x = x
         self.y = y
         self.in_window = in_window
-        self.line = random.choice(NPC_LINES)
+        self.line = random.choice(NPC_LINES[current_language])
         self.skin_color = random.choice([
             (210, 180, 140), (180, 140, 100), (230, 200, 170),
             (160, 120, 80), (200, 170, 130), (240, 220, 200),
@@ -3426,7 +3545,7 @@ class NPCClient:
 
     def reset_dialog(self):
         self.has_spoken = False
-        self.line = random.choice(NPC_LINES)
+        self.line = random.choice(NPC_LINES[current_language])
 
     def update(self, dt):
         self.wave_phase += 0.03
@@ -4206,6 +4325,9 @@ class ParallaxBackground:
 class HUD:
     """Heads-up display showing signal, score, time, lives, etc."""
 
+    STRIP_H = 92
+    TEXT = (250, 250, 250)
+
     def __init__(self):
         self.font_large = None
         self.font_medium = None
@@ -4229,7 +4351,7 @@ class HUD:
             self.displayed_score += int(diff * min(1.0, self.score_lerp_speed * dt))
 
     def _draw_signal_bars(self, surface, signal_level):
-        sx, sy = 20, 20
+        sx, sy = 72, 10
         num_bars = 4
         bar_w = 10
         bar_gap = 4
@@ -4252,8 +4374,8 @@ class HUD:
 
     def _draw_score(self, surface):
         self._init_fonts()
-        txt = self.font_medium.render(f"{t('score')}: {self.displayed_score}", True, WHITE)
-        surface.blit(txt, (WIDTH - txt.get_width() - 20, 20))
+        txt = self.font_medium.render(f"{t('score')}: {self.displayed_score}", True, self.TEXT)
+        surface.blit(txt, (WIDTH - txt.get_width() - 90, 36))
 
     def _draw_time(self, surface, time_remaining):
         self._init_fonts()
@@ -4264,14 +4386,14 @@ class HUD:
             flash = abs(math.sin(self.low_time_flash))
             color = (255, int(50 + 100 * flash), int(50 * flash))
         else:
-            color = WHITE
+            color = self.TEXT
         txt = self.font_medium.render(f"{t('time_label')}: {time_str}", True, color)
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 20))
+        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 10))
 
     def _draw_lives(self, surface, lives):
         for i in range(lives):
-            hx = 20 + i * 30
-            hy = 60
+            hx = 150 + i * 26
+            hy = 28
             pts = []
             for ang_step in range(20):
                 a = ang_step / 20.0 * math.pi * 2
@@ -4285,7 +4407,7 @@ class HUD:
                 pygame.draw.polygon(surface, (180, 30, 50), pts, 2)
 
     def _draw_portrait(self, surface, character):
-        px, py = 20, 90
+        px, py = 16, 24
         pw, ph = 40, 40
         pygame.draw.rect(surface, DIALOG_BG, (px, py, pw, ph), border_radius=5)
         pygame.draw.rect(surface, DIALOG_BORDER, (px, py, pw, ph), 2, border_radius=5)
@@ -4299,11 +4421,11 @@ class HUD:
 
     def _draw_city_level(self, surface, city_name, level_num):
         self._init_fonts()
-        txt = self.font_small.render(f"{city_name} - {level_num}", True, CYAN)
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 50))
+        txt = self.font_small.render(f"{city_name} - {level_num}", True, self.TEXT)
+        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 38))
 
     def _draw_special_cooldown(self, surface, cooldown, max_cooldown):
-        cx, cy = WIDTH - 50, 70
+        cx, cy = WIDTH - 46, self.STRIP_H // 2
         radius = 18
         pygame.draw.circle(surface, (40, 40, 50), (cx, cy), radius)
         if max_cooldown > 0 and cooldown > 0:
@@ -4324,31 +4446,47 @@ class HUD:
         surface.blit(q_txt, (cx - q_txt.get_width() // 2, cy - q_txt.get_height() // 2))
 
     def draw(self, surface, player, time_remaining, city_name, level_num, signal_level=0.8,
-             install_points=None, camera=None):
+             install_points=None, camera=None, exit_rect=None):
+        strip = pygame.Surface((WIDTH, self.STRIP_H), pygame.SRCALPHA)
+        strip.fill((0x1A, 0x1A, 0x2E, 204))
+        surface.blit(strip, (0, 0))
+        self._draw_health(surface, player.health)
         self._draw_signal_bars(surface, signal_level)
         self._draw_score(surface)
-        self._draw_time(surface, time_remaining)
+        if time_remaining is not None:
+            self._draw_time(surface, time_remaining)
         self._draw_lives(surface, player.lives)
         self._draw_portrait(surface, player.character)
         self._draw_city_level(surface, city_name, level_num)
         self._draw_special_cooldown(surface, player.character.special_cooldown,
                                      player.character.special_cooldown_max)
         if install_points and camera is not None:
-            self._draw_waypoint(surface, player, install_points, camera)
+            self._draw_waypoint(surface, player, install_points, camera, exit_rect)
         if player.combo_count >= 2:
             self._draw_combo(surface, player.combo_count)
 
-    def _draw_waypoint(self, surface, player, install_points, camera):
-        # Flecha que apunta al InstallPoint no completado más cercano, en el borde del HUD.
-        targets = [ip for ip in install_points if not getattr(ip, 'completed', False)]
+    def _draw_health(self, surface, health):
+        bx, by, bw, bh = 72, 58, 150, 14
+        frac = max(0.0, min(1.0, health / 100))
+        color = SIGNAL_GOOD if frac > 0.5 else YELLOW if frac > 0.25 else SIGNAL_BAD
+        pygame.draw.rect(surface, (40, 40, 50), (bx, by, bw, bh), border_radius=4)
+        if frac > 0:
+            pygame.draw.rect(surface, color, (bx, by, int(bw * frac), bh), border_radius=4)
+        pygame.draw.rect(surface, self.TEXT, (bx, by, bw, bh), 1, border_radius=4)
+
+    def _draw_waypoint(self, surface, player, install_points, camera, exit_rect=None):
+        # Flecha hacia el InstallPoint pendiente más cercano; sin pendientes, hacia la salida.
+        targets = [(ip.x, ip.y) for ip in install_points if not getattr(ip, 'completed', False)]
+        if not targets and exit_rect:
+            targets = [exit_rect.center]
         if not targets:
             return
-        nearest = min(targets, key=lambda ip: (ip.x - player.x) ** 2 + (ip.y - player.y) ** 2)
+        near_x, near_y = min(targets, key=lambda p: (p[0] - player.x) ** 2 + (p[1] - player.y) ** 2)
         # Convertir a coords de pantalla
         cam_x = getattr(camera, 'x', 0)
         cam_y = getattr(camera, 'y', 0)
-        tx_screen = nearest.x - cam_x
-        ty_screen = nearest.y - cam_y
+        tx_screen = near_x - cam_x
+        ty_screen = near_y - cam_y
         # Solo mostrar la flecha si el objetivo está fuera del viewport visible (~80% del frame)
         margin = 80
         if margin < tx_screen < WIDTH - margin and margin < ty_screen < HEIGHT - margin:
@@ -4358,7 +4496,7 @@ class HUD:
         dy = ty_screen - cy
         ang = math.atan2(dy, dx)
         edge_x = cx + math.cos(ang) * (WIDTH / 2 - 60)
-        edge_y = cy + math.sin(ang) * (HEIGHT / 2 - 60)
+        edge_y = max(self.STRIP_H + 30, cy + math.sin(ang) * (HEIGHT / 2 - 60))
         pulse = 0.7 + 0.3 * math.sin(pygame.time.get_ticks() / 200)
         color = (int(SIGNAL_GOOD[0] * pulse), int(SIGNAL_GOOD[1] * pulse), int(SIGNAL_GOOD[2] * pulse))
         pts = [
@@ -4371,58 +4509,152 @@ class HUD:
 
     def _draw_combo(self, surface, combo_count):
         self._init_fonts()
-        txt = self.font_medium.render(f"x{combo_count} COMBO", True, (255, 220, 80))
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 60))
+        txt = self.font_medium.render(f"x{combo_count} {t('combo')}", True, (255, 220, 80))
+        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 64))
 
 
 # ============================================================
 # SECTION 17: CUTSCENE MANAGER
 # ============================================================
 CUTSCENE_DIALOGS = {
-    0: [
-        ("Rico", "Monterrey... 40 grados y subiendo. Hora de instalar antenas."),
-        ("Rico", "Los de Telmex ya andan por aqui. Hay que ser rapido."),
-    ],
-    1: [
-        ("Rico", "Ciudad de Mexico. Smog, trafico y clientes impacientes."),
-        ("Vero", "Segun mis datos, Megacable domina esta zona. Hora de cambiar eso."),
-    ],
-    2: [
-        ("Rico", "Guadalajara! Tierra del tequila y... drones de vigilancia?"),
-        ("Rico", "Esto se pone interesante cada dia."),
-    ],
-    3: [
-        ("Rico", "Rio de Janeiro! Instalaciones verticales en las favelas."),
-        ("Rico", "La lluvia tropical no nos detiene."),
-        ("Vero", "Cuidado con Claro, son fuertes aqui."),
-    ],
-    4: [
-        ("Rico", "Sao Paulo, la ciudad que nunca duerme. Rascacielos hasta donde alcanza la vista."),
-        ("Vero", "Intel dice que Claro tiene un jefe regional en el nivel 15."),
-        ("Rico", "Pues va, a darle."),
-    ],
-    5: [
-        ("Rico", "Dallas, Texas. El calor y AT&T, doble amenaza."),
-        ("Aurelio", "Bah, he trabajado en peores condiciones. *burp*"),
-    ],
-    6: [
-        ("Rico", "Bogota, 2600 metros de altitud. El aire esta delgado aqui."),
-        ("Vero", "La altitud afecta la propagacion de senal. Cuidado."),
-    ],
-    7: [
-        ("Rico", "Buenos Aires! Viento, tango y el Obelisco."),
-        ("Rico", "El viento va a complicar las instalaciones."),
-    ],
-    8: [
-        ("Rico", "Miami! Sol, playa y... huracanes?"),
-        ("Vero", "El nivel 27 tiene alerta de huracan. Preparen todo."),
-        ("Rico", "Genial, justo lo que necesitaba."),
-    ],
-    9: [
-        ("Rico", "Esto es. La batalla final por el espectro."),
-        ("Vero", "El Senor del Espectro controla todo desde aqui."),
-        ("Rico", "Vamos a darle con todo. Por los WISPs!"),
-    ],
+    "EN": {
+        0: [
+            ("Rico", "Monterrey... 40 degrees and rising. Time to install antennas."),
+            ("Rico", "The Telmex crew is already around. We have to be quick."),
+        ],
+        1: [
+            ("Rico", "Mexico City. Smog, traffic and impatient customers."),
+            ("Vero", "My data says Megacable rules this area. Time to change that."),
+        ],
+        2: [
+            ("Rico", "Guadalajara! Land of tequila and... surveillance drones?"),
+            ("Rico", "This gets more interesting every day."),
+        ],
+        3: [
+            ("Rico", "Rio de Janeiro! Vertical installs up in the favelas."),
+            ("Rico", "Tropical rain won't stop us."),
+            ("Vero", "Watch out for Claro, they are strong here."),
+        ],
+        4: [
+            ("Rico", "São Paulo, the city that never sleeps. Skyscrapers as far as you can see."),
+            ("Vero", "Intel says Claro has a regional boss on level 15."),
+            ("Rico", "All right, let's do it."),
+        ],
+        5: [
+            ("Rico", "Dallas, Texas. The heat and AT&T, a double threat."),
+            ("Aurelio", "Bah, I've worked in worse conditions. *burp*"),
+        ],
+        6: [
+            ("Rico", "Bogotá, 2,600 meters up. The air is thin here."),
+            ("Vero", "Altitude affects signal propagation. Careful."),
+        ],
+        7: [
+            ("Rico", "Buenos Aires! Wind, tango and the Obelisk."),
+            ("Rico", "The wind is going to make installs harder."),
+        ],
+        8: [
+            ("Rico", "Miami! Sun, beach and... hurricanes?"),
+            ("Vero", "Level 27 has a hurricane warning. Get everything ready."),
+            ("Rico", "Great, just what I needed."),
+        ],
+        9: [
+            ("Rico", "This is it. The final battle for the spectrum."),
+            ("Vero", "The Lord of Spectrum controls everything from here."),
+            ("Rico", "Let's give it all we've got. For the WISPs!"),
+        ],
+    },
+    "ES": {
+        0: [
+            ("Rico", "Monterrey... 40 grados y subiendo. Hora de instalar antenas."),
+            ("Rico", "Los de Telmex ya andan por aquí. Hay que ser rápidos."),
+        ],
+        1: [
+            ("Rico", "Ciudad de México. Smog, tráfico y clientes impacientes."),
+            ("Vero", "Según mis datos, Megacable domina esta zona. Hora de cambiar eso."),
+        ],
+        2: [
+            ("Rico", "¡Guadalajara! Tierra del tequila y... ¿drones de vigilancia?"),
+            ("Rico", "Esto se pone más interesante cada día."),
+        ],
+        3: [
+            ("Rico", "¡Río de Janeiro! Instalaciones verticales en las favelas."),
+            ("Rico", "La lluvia tropical no nos detiene."),
+            ("Vero", "Cuidado con Claro, son fuertes aquí."),
+        ],
+        4: [
+            ("Rico", "São Paulo, la ciudad que nunca duerme. Rascacielos hasta donde alcanza la vista."),
+            ("Vero", "Intel dice que Claro tiene un jefe regional en el nivel 15."),
+            ("Rico", "Pues va, a darle."),
+        ],
+        5: [
+            ("Rico", "Dallas, Texas. El calor y AT&T, doble amenaza."),
+            ("Aurelio", "Bah, he trabajado en peores condiciones. *burp*"),
+        ],
+        6: [
+            ("Rico", "Bogotá, 2600 metros de altitud. El aire está delgado aquí."),
+            ("Vero", "La altitud afecta la propagación de señal. Cuidado."),
+        ],
+        7: [
+            ("Rico", "¡Buenos Aires! Viento, tango y el Obelisco."),
+            ("Rico", "El viento va a complicar las instalaciones."),
+        ],
+        8: [
+            ("Rico", "¡Miami! Sol, playa y... ¿huracanes?"),
+            ("Vero", "El nivel 27 tiene alerta de huracán. Preparen todo."),
+            ("Rico", "Genial, justo lo que necesitaba."),
+        ],
+        9: [
+            ("Rico", "Esto es. La batalla final por el espectro."),
+            ("Vero", "El Señor del Espectro controla todo desde aquí."),
+            ("Rico", "Vamos a darle con todo. ¡Por los WISPs!"),
+        ],
+    },
+    "PT": {
+        0: [
+            ("Rico", "Monterrey... 40 graus e subindo. Hora de instalar antenas."),
+            ("Rico", "O pessoal da Telmex já está por aqui. Temos que ser rápidos."),
+        ],
+        1: [
+            ("Rico", "Cidade do México. Poluição, trânsito e clientes impacientes."),
+            ("Vero", "Segundo meus dados, a Megacable domina esta área. Hora de mudar isso."),
+        ],
+        2: [
+            ("Rico", "Guadalajara! Terra da tequila e... drones de vigilância?"),
+            ("Rico", "Isto fica mais interessante a cada dia."),
+        ],
+        3: [
+            ("Rico", "Rio de Janeiro! Instalações verticais nas favelas."),
+            ("Rico", "A chuva tropical não nos detém."),
+            ("Vero", "Cuidado com a Claro, eles são fortes aqui."),
+        ],
+        4: [
+            ("Rico", "São Paulo, a cidade que nunca dorme. Arranha-céus até onde a vista alcança."),
+            ("Vero", "A inteligência diz que a Claro tem um chefe regional no nível 15."),
+            ("Rico", "Então vamos nessa."),
+        ],
+        5: [
+            ("Rico", "Dallas, Texas. O calor e a AT&T, ameaça dupla."),
+            ("Aurelio", "Bah, já trabalhei em condições piores. *burp*"),
+        ],
+        6: [
+            ("Rico", "Bogotá, 2600 metros de altitude. O ar é rarefeito aqui."),
+            ("Vero", "A altitude afeta a propagação do sinal. Cuidado."),
+        ],
+        7: [
+            ("Rico", "Buenos Aires! Vento, tango e o Obelisco."),
+            ("Rico", "O vento vai complicar as instalações."),
+        ],
+        8: [
+            ("Rico", "Miami! Sol, praia e... furacões?"),
+            ("Vero", "O nível 27 tem alerta de furacão. Preparem tudo."),
+            ("Rico", "Ótimo, era só o que faltava."),
+        ],
+        9: [
+            ("Rico", "É isso. A batalha final pelo espectro."),
+            ("Vero", "O Senhor do Espectro controla tudo daqui."),
+            ("Rico", "Vamos com tudo. Pelos WISPs!"),
+        ],
+    },
 }
 
 
@@ -4446,7 +4678,7 @@ class CutsceneManager:
     def start(self, city_idx):
         self.active = True
         self.city_idx = city_idx
-        self.panels = CUTSCENE_DIALOGS.get(city_idx, [("Rico", "...")])
+        self.panels = CUTSCENE_DIALOGS[current_language].get(city_idx, [("Rico", "...")])
         self.current_panel = 0
         self.char_index = 0
         self.char_timer = 0.0
@@ -4571,7 +4803,7 @@ class CutsceneManager:
                 pygame.draw.rect(surface, WHITE, (cursor_x, cursor_y, 2, 22))
         skip_text = self.font_medium.render(t("skip"), True, GRAY)
         surface.blit(skip_text, (WIDTH // 2 - skip_text.get_width() // 2, HEIGHT - 40))
-        city_name_text = self.font_large.render(city["name"], True, WHITE)
+        city_name_text = self.font_large.render(t(city["name_key"]), True, WHITE)
         surface.blit(city_name_text, (WIDTH // 2 - city_name_text.get_width() // 2, 40))
 
 
@@ -4783,6 +5015,8 @@ class BootScreen:
             if int(self.cursor_blink * 3) % 2 == 0:
                 cx = 60 + txt_surf.get_width() + 2
                 pygame.draw.rect(surface, green, (cx, line_y, 10, 22))
+        skip = get_font(28).render(t("boot_skip"), True, WHITE)
+        surface.blit(skip, (WIDTH - skip.get_width() - 30, HEIGHT - 45))
 
 
 class LanguageSelectScreen:
@@ -4790,8 +5024,8 @@ class LanguageSelectScreen:
 
     LANGS = [
         ("EN", "English", (0, 40, 104), (220, 20, 60), (255, 255, 255)),
-        ("ES", "Espanol", (0, 100, 60), (206, 17, 38), (255, 255, 255)),
-        ("PT", "Portugues", (0, 155, 58), (255, 223, 0), (0, 39, 118)),
+        ("ES", "Español", (0, 100, 60), (206, 17, 38), (255, 255, 255)),
+        ("PT", "Português", (0, 155, 58), (255, 223, 0), (0, 39, 118)),
     ]
 
     def __init__(self):
@@ -4934,7 +5168,7 @@ class MainMenuScreen:
         surface.blit(glow_surf, (tx - 10, ty - 10))
         surface.blit(title_surf, (tx, ty))
         subtitle_font = get_font(24)
-        sub = subtitle_font.render("A WISP Telecom Platformer", True, GRAY)
+        sub = subtitle_font.render(t("subtitle"), True, GRAY)
         surface.blit(sub, (WIDTH // 2 - sub.get_width() // 2, ty + 65))
         for i, opt_key in enumerate(self.options):
             oy = 260 + i * 60
@@ -4955,6 +5189,8 @@ class MainMenuScreen:
             else:
                 opt_surf = self.font_option.render(opt_text, True, GRAY)
             surface.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy))
+        help_surf = get_font(28).render(t("menu_help"), True, WHITE)
+        surface.blit(help_surf, (WIDTH - help_surf.get_width() - 30, HEIGHT - 45))
         if self.confirm_new or self.flash_timer > 0:
             msg = t("confirm_new") if self.confirm_new else self.flash_msg
             flash_surf = fit_text(msg, 40, YELLOW, WIDTH - 40)
@@ -4965,18 +5201,18 @@ class CharacterSelectScreen:
     """Character selection with panels, stats, and locked silhouettes."""
 
     CHARACTER_INFO = [
-        {"class": Rico, "name": "Rico", "desc": "Cable Whip: stun+swing",
+        {"class": Rico, "name": "Rico", "desc": "desc_rico",
          "stats": {"speed": 7, "jump": 7, "grip": 7, "install": 6},
-         "unlock": "Available from start"},
-        {"class": Vero, "name": "Ing. Vero", "desc": "Spectrum Freeze: slow obstacles",
+         "unlock": "unlock_rico"},
+        {"class": Vero, "name": "Ing. Vero", "desc": "desc_vero",
          "stats": {"speed": 6, "jump": 6, "grip": 5, "install": 10},
-         "unlock": "Complete CDMX (Level 6)"},
-        {"class": DonAurelio, "name": "Don Aurelio", "desc": "Old School Fix: instant repair",
+         "unlock": "unlock_vero"},
+        {"class": DonAurelio, "name": "Don Aurelio", "desc": "desc_aurelio",
          "stats": {"speed": 4, "jump": 5, "grip": 10, "install": 8},
-         "unlock": "Complete Sao Paulo (Level 15)"},
-        {"class": MorXel, "name": "MorXel", "desc": "Signal Ghost: teleport marker",
+         "unlock": "unlock_aurelio"},
+        {"class": MorXel, "name": "MorXel", "desc": "desc_morxel",
          "stats": {"speed": 9, "jump": 8, "grip": 4, "install": 5},
-         "unlock": "Complete all 30 levels"},
+         "unlock": "unlock_morxel"},
     ]
 
     def __init__(self, progression):
@@ -5022,24 +5258,22 @@ class CharacterSelectScreen:
             if unlocked:
                 char_inst = info["class"]()
                 dummy_cam = Camera(WIDTH, HEIGHT)
-                dummy_cam.x = char_cx - WIDTH // 2
-                dummy_cam.y = char_cy - HEIGHT // 2
                 char_inst.anim_state = AnimState.IDLE
                 char_inst.facing_right = True
                 char_inst.draw(surface, char_cx, char_cy + 24, dummy_cam)
                 name_surf = self.font_large.render(info["name"], True, WHITE)
                 surface.blit(name_surf, (char_cx - name_surf.get_width() // 2, py + 220))
-                desc_surf = self.font_small.render(info["desc"], True, DIALOG_BORDER)
+                desc_surf = fit_text(t(info["desc"]), 22, DIALOG_BORDER, panel_w - 20)
                 surface.blit(desc_surf, (char_cx - desc_surf.get_width() // 2, py + 260))
                 stat_y = py + 300
                 stat_names = [("speed", t("speed")), ("jump", t("jump_stat")),
                               ("grip", t("grip")), ("install", t("install_skill"))]
                 for si, (skey, sname) in enumerate(stat_names):
                     sy_bar = stat_y + si * 35
-                    label = self.font_small.render(sname, True, GRAY)
+                    label = fit_text(sname, 22, GRAY, 105)
                     surface.blit(label, (px + 15, sy_bar))
-                    bar_x = px + 100
-                    bar_w = panel_w - 120
+                    bar_x = px + 125
+                    bar_w = panel_w - 145
                     bar_h = 12
                     pygame.draw.rect(surface, (40, 40, 50), (bar_x, sy_bar + 3, bar_w, bar_h),
                                      border_radius=3)
@@ -5056,7 +5290,7 @@ class CharacterSelectScreen:
                                       char_cy - q_surf.get_height() // 2))
                 lock_surf = self.font_medium.render(t("locked"), True, SIGNAL_BAD)
                 surface.blit(lock_surf, (char_cx - lock_surf.get_width() // 2, py + 220))
-                unlock_surf = self.font_small.render(info["unlock"], True, GRAY)
+                unlock_surf = fit_text(t(info["unlock"]), 22, GRAY, panel_w - 20)
                 surface.blit(unlock_surf, (char_cx - unlock_surf.get_width() // 2, py + 260))
 
 
@@ -5129,21 +5363,21 @@ class CityMapScreen:
                 surface.blit(ring_surf, (pos[0] - pulse_r - 2, pos[1] - pulse_r - 2))
             pygame.draw.circle(surface, node_color, pos, node_r)
             pygame.draw.circle(surface, WHITE, pos, node_r, 2)
-            name_surf = self.font_small.render(city["name"], True, WHITE if unlocked else GRAY)
+            name_surf = self.font_small.render(t(city["name_key"]), True, WHITE if unlocked else GRAY)
             surface.blit(name_surf, (pos[0] - name_surf.get_width() // 2, pos[1] + node_r + 8))
         sel_city = CITY_DATA[self.selected]
         info_x = WIDTH - 300
         info_y = 80
         pygame.draw.rect(surface, (30, 30, 50), (info_x, info_y, 260, 200), border_radius=10)
         pygame.draw.rect(surface, DIALOG_BORDER, (info_x, info_y, 260, 200), 2, border_radius=10)
-        cn = self.font_large.render(sel_city["name"], True, WHITE)
+        cn = self.font_large.render(t(sel_city["name_key"]), True, WHITE)
         surface.blit(cn, (info_x + 130 - cn.get_width() // 2, info_y + 15))
-        lv_range = f"Levels {sel_city['levels'][0]}-{sel_city['levels'][1]}"
+        lv_range = f"{t('levels_range')} {sel_city['levels'][0]}-{sel_city['levels'][1]}"
         lv_surf = self.font_medium.render(lv_range, True, GRAY)
         surface.blit(lv_surf, (info_x + 130 - lv_surf.get_width() // 2, info_y + 55))
-        comp_surf = self.font_small.render(f"Rival: {sel_city['competitor']}", True, SIGNAL_BAD)
+        comp_surf = self.font_small.render(f"{t('rival')}: {sel_city['competitor']}", True, SIGNAL_BAD)
         surface.blit(comp_surf, (info_x + 20, info_y + 100))
-        spec_surf = self.font_small.render(f"Special: {sel_city['special']}", True, YELLOW)
+        spec_surf = self.font_small.render(f"{t('hazard')}: {t('hz_' + sel_city['special'])}", True, YELLOW)
         surface.blit(spec_surf, (info_x + 20, info_y + 130))
         for li in range(sel_city["levels"][0], sel_city["levels"][1] + 1):
             idx = li - sel_city["levels"][0]
@@ -5220,9 +5454,9 @@ class LevelCompleteScreen:
         pygame.draw.rect(surface, (20, 20, 35), (panel_x, panel_y, panel_w, 320), border_radius=10)
         pygame.draw.rect(surface, DIALOG_BORDER, (panel_x, panel_y, panel_w, 320), 2, border_radius=10)
         rows = [
-            (t("installing"), int(self.shown_install), self.install_score),
-            (t("time_label") + " Bonus", int(self.shown_time), self.time_bonus),
-            ("No Damage Bonus", int(self.shown_damage), self.damage_bonus),
+            (t("installs"), int(self.shown_install), self.install_score),
+            (t("time_bonus"), int(self.shown_time), self.time_bonus),
+            (t("no_damage_bonus"), int(self.shown_damage), self.damage_bonus),
         ]
         for ri, (label, shown, target) in enumerate(rows):
             ry = panel_y + 30 + ri * 55
@@ -5253,7 +5487,7 @@ class LevelCompleteScreen:
             pygame.draw.polygon(surface, star_color, pts)
             pygame.draw.polygon(surface, (200, 200, 100) if si < self.stars else (80, 80, 90), pts, 2)
         if self.display_timer > 3.5:
-            next_txt = self.font_medium.render("Press ENTER for next level", True, DIALOG_BORDER)
+            next_txt = self.font_medium.render(t("next_level"), True, DIALOG_BORDER)
             alpha = int(abs(math.sin(self.display_timer * 2)) * 255)
             next_txt.set_alpha(alpha)
             surface.blit(next_txt, (WIDTH // 2 - next_txt.get_width() // 2, HEIGHT - 80))
@@ -5312,8 +5546,9 @@ class GameOverScreen:
                 opt_surf = self.font_medium.render(opt, True, color)
                 surface.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy))
                 if i == self.selected:
+                    box_w = max(240, opt_surf.get_width() + 40)
                     pygame.draw.rect(surface, SIGNAL_BAD,
-                                     (WIDTH // 2 - 120, oy - 5, 240, 40), 2, border_radius=5)
+                                     (WIDTH // 2 - box_w // 2, oy - 5, box_w, 40), 2, border_radius=5)
 
 
 class CreditsScreen:
@@ -5341,15 +5576,9 @@ class CreditsScreen:
         "--- SPECIAL THANKS ---",
         "WISPA - Wireless Internet Service",
         "        Providers Association",
-        "WISPMX - WISPs de Mexico",
-        "ABRINT - Associacao Brasileira de",
+        "WISPMX - WISPs de México",
+        "ABRINT - Associação Brasileira de",
         "         Provedores de Internet",
-        "",
-        "--- INDUSTRY PARTNERS ---",
-        "Cambium Networks",
-        "Mimosa by Airspan",
-        "Ubiquiti",
-        "MikroTik",
         "",
         "--- MUSIC & SOUND ---",
         "All audio procedurally generated",
@@ -5403,7 +5632,7 @@ class CreditsScreen:
             self.font_medium = pygame.font.Font(None, 30)
         for i, line in enumerate(self.CREDITS_LINES):
             ly = HEIGHT + i * 40 - int(self.scroll_y)
-            if ly < -40 or ly > HEIGHT + 40:
+            if ly < -40 or ly > HEIGHT - 150:  # abajo bailan los personajes
                 continue
             if line.startswith("---"):
                 color = DIALOG_BORDER
@@ -5432,8 +5661,6 @@ class CreditsScreen:
             char_inst.anim_state = AnimState.RUN
             char_inst.anim_frame = int(self.char_dance_phase * 5 + ci * 2) % 8
             dummy_cam = Camera(WIDTH, HEIGHT)
-            dummy_cam.x = cx - WIDTH // 2
-            dummy_cam.y = cy - HEIGHT // 2
             char_inst.draw(surface, cx, cy, dummy_cam)
 
 
@@ -5448,16 +5675,11 @@ class HelpScreen:
         self.font_title = None
         self.font_heading = None
         self.font_body = None
-        self.scroll_y = 0
         self.previous_state = None
 
     def handle_input(self, key):
         if key == pygame.K_h or key == pygame.K_ESCAPE:
             return True  # close help
-        elif key == pygame.K_UP:
-            self.scroll_y = max(0, self.scroll_y - 30)
-        elif key == pygame.K_DOWN:
-            self.scroll_y = min(300, self.scroll_y + 30)
         return False
 
     def draw(self, surface):
@@ -5486,7 +5708,7 @@ class HelpScreen:
         pygame.draw.line(surface, DIALOG_BORDER, (panel_x + 30, line_y), (panel_x + panel_w - 30, line_y), 2)
 
         # Controls section
-        y = line_y + 15 - self.scroll_y
+        y = top = line_y + 15
         controls_label = self.font_heading.render(t("controls"), True, YELLOW)
         surface.blit(controls_label, (panel_x + 40, y))
         y += 40
@@ -5501,53 +5723,46 @@ class HelpScreen:
             if len(parts) == 2:
                 key_surf = self.font_body.render(parts[0], True, (0, 220, 180))
                 desc_surf = self.font_body.render(f" - {parts[1]}", True, WHITE)
-                if panel_y + 50 < y < panel_y + panel_h - 30:
-                    surface.blit(key_surf, (panel_x + 60, y))
-                    surface.blit(desc_surf, (panel_x + 60 + key_surf.get_width(), y))
+                surface.blit(key_surf, (panel_x + 60, y))
+                surface.blit(desc_surf, (panel_x + 60 + key_surf.get_width(), y))
             else:
                 txt_surf = self.font_body.render(txt, True, WHITE)
-                if panel_y + 50 < y < panel_y + panel_h - 30:
-                    surface.blit(txt_surf, (panel_x + 60, y))
+                surface.blit(txt_surf, (panel_x + 60, y))
             y += 28
 
         # How to Play section
         y += 15
         howto_label = self.font_heading.render(t("help_howto_title"), True, YELLOW)
-        if panel_y + 50 < y < panel_y + panel_h - 30:
-            surface.blit(howto_label, (panel_x + 40, y))
+        surface.blit(howto_label, (panel_x + 40, y))
         y += 40
 
         howto_keys = ["help_howto_1", "help_howto_2", "help_howto_3", "help_howto_4", "help_howto_5"]
         for i, hk in enumerate(howto_keys):
             txt = t(hk)
             bullet = self.font_body.render(f"  {i+1}. {txt}", True, (200, 200, 220))
-            if panel_y + 50 < y < panel_y + panel_h - 30:
-                surface.blit(bullet, (panel_x + 50, y))
+            surface.blit(bullet, (panel_x + 50, y))
             y += 30
 
-        # Scoring section
-        y += 15
-        score_label = self.font_heading.render("SCORING", True, YELLOW)
-        if panel_y + 50 < y < panel_y + panel_h - 30:
-            surface.blit(score_label, (panel_x + 40, y))
-        y += 35
+        # Scoring section: a la derecha de los controles
+        y = top
+        col_x = panel_x + 660
+        score_label = self.font_heading.render(t("scoring"), True, YELLOW)
+        surface.blit(score_label, (col_x, y))
+        y += 40
 
         scoring_info = [
-            ("Excellent Install", "+500"),
-            ("Good Install", "+200"),
-            ("Cable Swing", "+25"),
-            ("Perfect Landing", "+100"),
-            ("No Damage Bonus", "+300"),
-            ("Beat Competitor", "+400"),
-            ("Jammer Destroyed", "+250"),
+            (t("sc_excellent"), f"+{INSTALL_EXCELLENT}"),
+            (t("sc_good"), f"+{INSTALL_GOOD}"),
+            (t("no_damage_bonus"), f"+{NO_DAMAGE}"),
+            (t("sc_competitor"), f"+{BEAT_COMPETITOR}"),
+            (t("sc_jammer"), f"+{JAMMER_DESTROYED}"),
         ]
         for label, pts in scoring_info:
-            if panel_y + 50 < y < panel_y + panel_h - 30:
-                lbl_surf = self.font_body.render(f"  {label}", True, (180, 180, 200))
-                pts_surf = self.font_body.render(pts, True, SIGNAL_GOOD)
-                surface.blit(lbl_surf, (panel_x + 60, y))
-                surface.blit(pts_surf, (panel_x + panel_w - 120, y))
-            y += 26
+            lbl_surf = self.font_body.render(label, True, (180, 180, 200))
+            pts_surf = self.font_body.render(pts, True, SIGNAL_GOOD)
+            surface.blit(lbl_surf, (col_x, y))
+            surface.blit(pts_surf, (panel_x + panel_w - 110, y))
+            y += 28
 
         # Close hint at bottom
         close_surf = self.font_body.render(t("help_press_close"), True, GRAY)
@@ -5655,7 +5870,7 @@ class OptionsScreen:
                 self._draw_slider(surface, label, self.audio.sfx_volume, y, base_color)
             elif item == "language":
                 label = t("opt_language")
-                lang_name = {"EN": "English", "ES": "Espanol", "PT": "Portugues"}
+                lang_name = {"EN": "English", "ES": "Español", "PT": "Português"}
                 val_text = lang_name.get(self.lang_options[self.lang_index], "??")
                 lbl_surf = self.font_option.render(label, True, base_color)
                 val_surf = self.font_value.render(f"< {val_text} >", True, YELLOW)
@@ -5685,7 +5900,7 @@ class OptionsScreen:
                 surface.blit(lbl_surf, (WIDTH // 2 - lbl_surf.get_width() // 2, y))
 
         # Footer hint
-        hint = self.font_value.render("LEFT/RIGHT to adjust  |  ENTER to select", True, (80, 80, 100))
+        hint = self.font_value.render(t("options_hint"), True, (80, 80, 100))
         surface.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 50))
 
     def _draw_slider(self, surface, label, value, y, color):
@@ -6050,7 +6265,7 @@ class BossFight:
         bar_w = 400
         bar_h = 20
         bar_x = WIDTH // 2 - bar_w // 2
-        bar_y = 30
+        bar_y = HEIGHT - 45  # abajo: arriba taparía al jefe y a las antenas
         pygame.draw.rect(surface, (30, 30, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
         fill_frac = max(0, self.health / self.max_health)
         fill_w = int(bar_w * fill_frac)
@@ -6063,24 +6278,24 @@ class BossFight:
         if fill_w > 0:
             pygame.draw.rect(surface, bar_color, (bar_x, bar_y, fill_w, bar_h), border_radius=5)
         pygame.draw.rect(surface, WHITE, (bar_x, bar_y, bar_w, bar_h), 2, border_radius=5)
-        boss_name = self.font_medium.render("EL SENOR DEL ESPECTRO", True, WHITE)
+        boss_name = self.font_medium.render(t("boss_name"), True, WHITE)
         surface.blit(boss_name, (WIDTH // 2 - boss_name.get_width() // 2, bar_y - 25))
-        phase_txt = self.font_small.render(f"Phase {self.phase}/{self.max_phase}", True, GRAY)
+        phase_txt = self.font_small.render(f"{t('phase')} {self.phase}/{self.max_phase}", True, GRAY)
         surface.blit(phase_txt, (bar_x + bar_w + 10, bar_y + 2))
         if self.phase == 4 and self.antenna_countdown > 0:
             countdown_color = SIGNAL_BAD if self.antenna_countdown < 5 else YELLOW
             cd_txt = self.font_large.render(f"{self.antenna_countdown:.1f}s", True, countdown_color)
-            surface.blit(cd_txt, (WIDTH // 2 - cd_txt.get_width() // 2, bar_y + bar_h + 10))
+            surface.blit(cd_txt, (WIDTH // 2 - cd_txt.get_width() // 2, bar_y - 95))
             installed = sum(1 for a in self.antennas_to_install if a["installed"])
             total = len(self.antennas_to_install)
-            ant_txt = self.font_medium.render(f"Antennas: {installed}/{total}", True, WHITE)
-            surface.blit(ant_txt, (WIDTH // 2 - ant_txt.get_width() // 2, bar_y + bar_h + 50))
+            ant_txt = self.font_medium.render(f"{t('antennas')}: {installed}/{total}", True, WHITE)
+            surface.blit(ant_txt, (WIDTH // 2 - ant_txt.get_width() // 2, bar_y - 55))
         if self.phase_transition:
             trans_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             alpha = int(150 * (1.0 - self.transition_timer / 1.5))
             pygame.draw.rect(trans_surf, (255, 255, 255, min(255, alpha)), (0, 0, WIDTH, HEIGHT))
             surface.blit(trans_surf, (0, 0))
-            phase_text = self.font_large.render(f"PHASE {self.phase + 1}", True, (30, 30, 30))
+            phase_text = self.font_large.render(f"{t('phase').upper()} {self.phase + 1}", True, (30, 30, 30))
             surface.blit(phase_text, (WIDTH // 2 - phase_text.get_width() // 2,
                                       HEIGHT // 2 - phase_text.get_height() // 2))
 
@@ -6241,6 +6456,12 @@ class Game:
         ghost = getattr(self.player.character, 'ghost_platform', None)
         return self.current_level.platforms + ([ghost] if ghost else [])
 
+    def _near_install_point(self):
+        for ip in self.current_level.install_points:
+            if not ip.completed and abs(self.player.x - ip.x) < 50 and abs(self.player.y - ip.y) < 60:
+                return ip
+        return None
+
     def _jammer_penalty(self, x, y):
         # La antena fantasma de Don Aurelio releva la señal: los jammers no la tocan
         if getattr(self.player.character, 'ghost_platform', None):
@@ -6287,7 +6508,6 @@ class Game:
         elif self.state == GameState.MAIN_MENU:
             if key == pygame.K_h:
                 self.help_screen.previous_state = GameState.MAIN_MENU
-                self.help_screen.scroll_y = 0
                 self.state = GameState.HELP
                 return
             result = self.menu_screen.handle_input(key)
@@ -6373,23 +6593,16 @@ class Game:
                 self._use_special()
             elif key == pygame.K_h:
                 self.help_screen.previous_state = GameState.PLAYING
-                self.help_screen.scroll_y = 0
                 self.state = GameState.HELP
             elif key == pygame.K_e and self.current_level:
-                near_install = False
-                for ip in self.current_level.install_points:
-                    if not ip.completed:
-                        dx = self.player.x - ip.x
-                        dy = self.player.y - ip.y
-                        if abs(dx) < 50 and abs(dy) < 60:
-                            near_install = True
-                            self.install_minigame.start(
-                                self.player.character.install_skill,
-                                self._jammer_penalty(ip.x, ip.y),
-                                perfect="MIMOSA" in self.menu_screen.easter_found)
-                            self.state = GameState.INSTALLING
-                            break
-                if not near_install and self.current_level:
+                ip = self._near_install_point()
+                if ip:
+                    self.install_minigame.start(
+                        self.player.character.install_skill,
+                        self._jammer_penalty(ip.x, ip.y),
+                        perfect="MIMOSA" in self.menu_screen.easter_found)
+                    self.state = GameState.INSTALLING
+                else:
                     self.player.handle_key_down(key, self.current_level.platforms,
                                                  self.current_level.cables,
                                                  self.current_level.poles)
@@ -6406,14 +6619,10 @@ class Game:
                     score = self.install_minigame.get_score()
                     self.player.score += score
                     self.level_install_score += score
-                    for ip in self.current_level.install_points:
-                        if not ip.completed:
-                            dx = self.player.x - ip.x
-                            dy = self.player.y - ip.y
-                            if abs(dx) < 50 and abs(dy) < 60:
-                                ip.completed = True
-                                ip.result = result
-                                break
+                    ip = self._near_install_point()
+                    if ip:
+                        ip.completed = True
+                        ip.result = result
                     if result == "EXCELLENT":
                         self.progression.record_excellent()
                         # Combo: cada EXCELLENT consecutivo en ventana corta sube el contador
@@ -6666,7 +6875,7 @@ class Game:
                                self.current_level.poles, dt)
             if getattr(self.player, 'footstep_triggered', False):
                 self.audio.play_sound("footstep")
-            self.camera.set_target(self.player.x, self.player.y)
+            self.camera.set_target(self.player.x, self.player.y - 120)  # el jefe y las antenas van arriba
             self.camera.update()
             self.boss_fight.update(dt, self.player)
             if self.player.y > self.current_level.height + 100:
@@ -6788,11 +6997,18 @@ class Game:
                 arrow_font = pygame.font.Font(None, 30)
                 arrow_txt = arrow_font.render(">>>", True, SIGNAL_GOOD)
                 surface.blit(arrow_txt, (ex + 10, ey + 30))
-        city_name = CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name"]
+        city_name = t(CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name_key"])
         self.hud.draw(surface, self.player, self.time_remaining,
                       city_name, self.current_level_num, self.signal_level,
                       install_points=getattr(self.current_level, 'install_points', None),
-                      camera=self.camera)
+                      camera=self.camera, exit_rect=self.exit_zone_rect)
+        if self.state == GameState.PLAYING and self._near_install_point():
+            txt = get_font(30).render(t("install_prompt"), True, HUD.TEXT)
+            box = txt.get_rect(center=(WIDTH // 2, HEIGHT - 50)).inflate(28, 16)
+            back = pygame.Surface(box.size, pygame.SRCALPHA)
+            back.fill((0x1A, 0x1A, 0x2E, 204))
+            surface.blit(back, box)
+            surface.blit(txt, (box.x + 14, box.y + 8))
 
     def _render_boss_gameplay(self, surface):
         if not self.current_level:
@@ -6810,8 +7026,8 @@ class Game:
         self.boss_fight.draw(surface, self.camera)
         self.particles.draw(surface, self.camera)
         if self.player:
-            city_name = CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name"]
-            self.hud.draw(surface, self.player, self.time_remaining,
+            city_name = t(CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name_key"])
+            self.hud.draw(surface, self.player, None,  # el jefe no tiene límite de tiempo
                           city_name, self.current_level_num, self.signal_level)
 
     def _render_pause_overlay(self, surface):
@@ -6829,8 +7045,9 @@ class Game:
             opt_surf = font_option.render(opt, True, color)
             surface.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy))
             if i == self.pause_selected:
+                box_w = max(240, opt_surf.get_width() + 40)
                 pygame.draw.rect(surface, CYAN,
-                                 (WIDTH // 2 - 120, oy - 5, 240, 40), 2, border_radius=5)
+                                 (WIDTH // 2 - box_w // 2, oy - 5, box_w, 40), 2, border_radius=5)
 
     def run(self):
         pending = 0.0
