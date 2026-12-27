@@ -138,6 +138,10 @@ class BubbleType(Enum):
 STRINGS = {
     "EN": {
         "title": "BAND//WIDTH",
+        "code_wispa": "+25% speed!",
+        "code_mimosa": "perfect signal!",
+        "code_cambium": "Don Aurelio is here to help!",
+        "aurelio_tip": "Lost, kid? Take a breather. Install every antenna, then head for the exit.",
         "confirm_new": "Starting over erases your progress. ENTER: confirm  |  other key: cancel",
         "save_damaged": "Your save file was damaged. It was set aside as a .bak copy.",
         "start": "NEW GAME",
@@ -223,6 +227,10 @@ STRINGS = {
     },
     "ES": {
         "title": "BAND//WIDTH",
+        "code_wispa": "¡+25% de velocidad!",
+        "code_mimosa": "¡señal perfecta!",
+        "code_cambium": "¡Don Aurelio viene a ayudar!",
+        "aurelio_tip": "¿Perdido, muchacho? Toma aire. Instala todas las antenas y luego busca la salida.",
         "confirm_new": "Empezar de nuevo borra tu progreso. ENTER: confirmar  |  otra tecla: cancelar",
         "save_damaged": "Tu partida guardada estaba dañada. Se apartó como copia .bak.",
         "start": "NUEVO JUEGO",
@@ -308,6 +316,10 @@ STRINGS = {
     },
     "PT": {
         "title": "BAND//WIDTH",
+        "code_wispa": "+25% de velocidade!",
+        "code_mimosa": "sinal perfeito!",
+        "code_cambium": "Don Aurelio veio ajudar!",
+        "aurelio_tip": "Perdido, garoto? Respire fundo. Instale todas as antenas e depois procure a saída.",
         "confirm_new": "Recomeçar apaga seu progresso. ENTER: confirmar  |  outra tecla: cancelar",
         "save_damaged": "Seu jogo salvo estava danificado. Foi guardado como cópia .bak.",
         "start": "NOVO JOGO",
@@ -1544,6 +1556,8 @@ class CharacterBase:
 class Rico(CharacterBase):
     """Rico - The starter character. Sarcastic cable tech with fiber lasso."""
 
+    WHIP_REACH = 350  # px, 0.5 s de lazo a 15 px/frame alcanzan 450
+
     def __init__(self):
         super().__init__()
         self.name = "Rico"
@@ -1700,7 +1714,7 @@ class Rico(CharacterBase):
             sx, sy = camera.world_to_screen(x, y)
             f = 1 if self.facing_right else -1
             progress = 1.0 - self.special_duration / self.special_duration_max
-            reach = 200 * progress
+            reach = self.WHIP_REACH * progress
             lx = sx + f * reach
             ly = sy - 20
             pygame.draw.line(surface, FIBER_CABLE, (sx + f * 10, sy - 18), (int(lx), int(ly)), 3)
@@ -1869,6 +1883,7 @@ class DonAurelio(CharacterBase):
         self.ghost_x = 0.0
         self.ghost_y = 0.0
         self.ghost_placed = False
+        self.ghost_platform = None  # el pie de la antena fantasma es sólido mientras dura
         self.colors = {
             "hair": (180, 180, 190),
             "skin": (170, 140, 110),
@@ -1893,11 +1908,13 @@ class DonAurelio(CharacterBase):
     def place_ghost(self, x, y):
         self.ghost_x = x
         self.ghost_y = y
+        self.ghost_platform = Platform(int(x) - 40, math.ceil(y), 80, 10)
 
     def update_special(self, dt, **kwargs):
         super().update_special(dt)
         if not self.special_active:
             self.ghost_placed = False
+            self.ghost_platform = None
 
     def draw(self, surface, x, y, camera):
         sx, sy = camera.world_to_screen(x, y)
@@ -2181,6 +2198,7 @@ class Player:
         self.footstep_timer = 0
         self.combo_count = 0
         self.combo_timer = 0
+        self.speed_mult = 1.0
 
     def get_rect(self):
         return pygame.Rect(int(self.x - self.width // 2), math.ceil(self.y) - self.height,
@@ -2228,6 +2246,7 @@ class Player:
             self.swinging = False
             self.current_cable = None
             self.current_pole = None
+            self.character.lasso_target = None
             self.character.anim_state = AnimState.IDLE
             self.anim_state = AnimState.IDLE
 
@@ -2246,6 +2265,7 @@ class Player:
             move_speed = SPRINT_SPEED
         else:
             self.sprinting = False
+        move_speed *= self.speed_mult
         accel = move_speed if self.on_ground else move_speed * AIR_CONTROL
         if keys[pygame.K_LEFT] or keys[pygame.K_a]:
             self.vx -= accel * 0.6
@@ -2260,8 +2280,7 @@ class Player:
                 self.vx *= 0.7  # snappier ground stop
             else:
                 self.vx *= 0.92  # less air drag
-        max_speed = SPRINT_SPEED if self.sprinting else move_speed
-        self.vx = max(-max_speed, min(max_speed, self.vx))
+        self.vx = max(-move_speed, min(move_speed, self.vx))
         if keys[pygame.K_SPACE] or keys[pygame.K_UP] or keys[pygame.K_w]:
             self.jump_buffer_timer = JUMP_BUFFER
 
@@ -2272,10 +2291,26 @@ class Player:
             self._try_jump()
         if key == pygame.K_e:
             self._try_grab(cables, poles)
-        if key == pygame.K_q:
-            self.character.activate_special()
-            if self.character.special_name == "SENAL_FANTASMA" and self.character.ghost_placed:
-                self.character.place_ghost(self.x, self.y)
+
+    def whip_to_pole(self, poles):
+        """Cable Whip: jala al jugador hacia el poste más cercano al frente."""
+        side = 1 if self.facing_right else -1
+        near = [p for p in poles if 0 <= (p.x - self.x) * side <= self.character.WHIP_REACH
+                and p.rect.top - 100 < self.y < p.rect.bottom + 100]
+        if near and not self.climbing and not self.swinging:
+            self.character.lasso_target = min(near, key=lambda p: abs(p.x - self.x))
+
+    def _update_whip(self, pole):
+        ty = max(pole.rect.top + self.height, min(pole.rect.bottom, self.y))
+        dx, dy = pole.x - self.x, ty - self.y
+        frac = min(1.0, 15 / max(1.0, math.hypot(dx, dy)))
+        self.x += dx * frac
+        self.y += dy * frac
+        self.vx = self.vy = 0
+        if frac == 1.0:
+            self.character.lasso_target = None
+            self.climbing = True
+            self.current_pole = pole
 
     def _try_jump(self):
         if self.climbing:
@@ -2373,6 +2408,9 @@ class Player:
                 self.combo_count = 0
         self.character.update_special(dt)
         self.character.update_animation(dt)
+        if getattr(self.character, 'lasso_target', None):
+            self._update_whip(self.character.lasso_target)
+            return
         if self.climbing:
             self._update_climb_state()
             return
@@ -3088,6 +3126,8 @@ class RFJammer:
         return dist < self.effect_radius
 
     def get_signal_penalty(self, px, py):
+        if self.frozen or not self.alive:
+            return 0.0
         dx = px - self.x
         dy = py - self.y
         dist = math.sqrt(dx * dx + dy * dy)
@@ -3165,11 +3205,15 @@ class InstallationMinigame:
         self.bar_fill = 0.0
         self.oscillation_amp = 20.0 - install_skill * 0.8
         self.oscillation_speed = 0.03 + (10 - install_skill) * 0.005
+        self.perfect = False
         self.font_large = None
         self.font_small = None
 
-    def start(self, install_skill=6, jammer_penalty=0.0):
+    def start(self, install_skill=6, jammer_penalty=0.0, perfect=False):
         self.active = True
+        self.perfect = perfect
+        if perfect:
+            self.signal_dbm = -50.0
         self.locked = False
         self.result = None
         self.result_timer = 0.0
@@ -3203,7 +3247,7 @@ class InstallationMinigame:
             oscillation = math.sin(self.signal_phase) * self.oscillation_amp
             noise = random.uniform(-self.noise_amount, self.noise_amount)
             self.signal_dbm = base + oscillation + noise
-            self.signal_dbm = max(-90.0, min(-50.0, self.signal_dbm))
+            self.signal_dbm = -50.0 if self.perfect else max(-90.0, min(-50.0, self.signal_dbm))
             norm = (self.signal_dbm - (-90)) / ((-50) - (-90))
             self.bar_fill = max(0.0, min(1.0, norm))
         else:
@@ -3464,6 +3508,18 @@ class NPCClient:
                          (sx + 12, body_y - 2 + int(arm_wave)), 3)
         pygame.draw.line(surface, outline, (sx + 6, body_y + 2),
                          (sx + 12, body_y - 2 + int(arm_wave)), 1)
+
+
+class AurelioHelper(NPCClient):
+    """CAMBIUM: Don Aurelio waits by the first antenna; talking to him restores health."""
+
+    def __init__(self, x, y):
+        super().__init__(x, y)
+        self.line = t("aurelio_tip")
+        self.sprite = DonAurelio()
+
+    def _draw_on_roof(self, surface, sx, sy):
+        self.sprite.draw(surface, sx, sy, Camera(WIDTH, HEIGHT))
 
 
 # ============================================================
@@ -4824,21 +4880,13 @@ class MainMenuScreen:
                 self.easter_buffer += char
                 if len(self.easter_buffer) > 10:
                     self.easter_buffer = self.easter_buffer[-10:]
-                if "WISPA" in self.easter_buffer:
-                    self.easter_found.add("WISPA")
-                    self.flash_msg = "WISPA MODE ACTIVATED!"
-                    self.flash_timer = 3.0
-                    self.easter_buffer = ""
-                elif "MIMOSA" in self.easter_buffer:
-                    self.easter_found.add("MIMOSA")
-                    self.flash_msg = "MIMOSA NETWORKS TRIBUTE!"
-                    self.flash_timer = 3.0
-                    self.easter_buffer = ""
-                elif "CAMBIUM" in self.easter_buffer:
-                    self.easter_found.add("CAMBIUM")
-                    self.flash_msg = "CAMBIUM POWER UNLOCKED!"
-                    self.flash_timer = 3.0
-                    self.easter_buffer = ""
+                for code in ("WISPA", "MIMOSA", "CAMBIUM"):
+                    if code in self.easter_buffer:
+                        self.easter_found ^= {code}  # escribirlo otra vez lo apaga
+                        self.flash_msg = f"{code}: " + (
+                            t("code_" + code.lower()) if code in self.easter_found else t("opt_off"))
+                        self.flash_timer = 3.0
+                        self.easter_buffer = ""
         return None
 
     def update(self, dt):
@@ -6126,6 +6174,12 @@ class Game:
         self.player = Player(self.selected_char_class,
                              self.current_level.spawn_x, self.current_level.spawn_y)
         self.player.set_checkpoint(self.current_level.spawn_x, self.current_level.spawn_y)
+        codes = self.menu_screen.easter_found
+        if "WISPA" in codes:
+            self.player.speed_mult = 1.25
+        if "CAMBIUM" in codes:
+            ip = self.current_level.install_points[0]
+            self.current_level.npcs.append(AurelioHelper(ip.x - 25, ip.y))
         self.time_remaining = float(self.current_level.time_limit)
         self.level_damage_taken = False
         self.level_install_score = 0
@@ -6159,14 +6213,44 @@ class Game:
         self._save()
         self.state = GameState.LEVEL_COMPLETE
 
+    def _use_special(self):
+        char = self.player.character
+        if not self.player.alive or not char.activate_special():
+            return
+        level = self.current_level
+        boss = self.boss_fight if self.state == GameState.BOSS_FIGHT else None
+        if isinstance(char, Rico):
+            self.player.whip_to_pole(level.poles)
+        elif isinstance(char, Vero):
+            for jammer in level.jammers:
+                if math.hypot(jammer.x - self.player.x, jammer.y - self.player.y) <= char.scan_max_radius:
+                    jammer.freeze()
+        elif isinstance(char, DonAurelio):
+            char.place_ghost(self.player.x, self.player.y)
+        elif isinstance(char, MorXel):
+            for jammer in level.jammers:
+                jammer.freeze(char.special_duration_max)
+            for comp in level.competitors:
+                comp.x = (comp.patrol_left + comp.patrol_right) / 2
+            if boss:
+                boss.projectiles.clear()
+                boss.trucks.clear()
+                boss.glitch_active = boss.controls_swapped = False
+
+    def _solid_platforms(self):
+        ghost = getattr(self.player.character, 'ghost_platform', None)
+        return self.current_level.platforms + ([ghost] if ghost else [])
+
+    def _jammer_penalty(self, x, y):
+        # La antena fantasma de Don Aurelio releva la señal: los jammers no la tocan
+        if getattr(self.player.character, 'ghost_platform', None):
+            return 0.0
+        return sum(j.get_signal_penalty(x, y) for j in self.current_level.jammers)
+
     def _compute_signal_level(self):
         if not self.player or not self.current_level:
             return 0.8
-        base = 0.8
-        for jammer in self.current_level.jammers:
-            if jammer.alive:
-                penalty = jammer.get_signal_penalty(self.player.x, self.player.y) / 100.0
-                base -= penalty
+        base = 0.8 - self._jammer_penalty(self.player.x, self.player.y) / 100.0
         if self.weather.raining:
             base -= self.weather.rain_intensity * 0.1
         return max(0.05, min(1.0, base))
@@ -6285,6 +6369,8 @@ class Game:
                 self.paused_from = self.state
                 self.state = GameState.PAUSED
                 self.pause_selected = 0
+            elif key == pygame.K_q:
+                self._use_special()
             elif key == pygame.K_h:
                 self.help_screen.previous_state = GameState.PLAYING
                 self.help_screen.scroll_y = 0
@@ -6297,12 +6383,10 @@ class Game:
                         dy = self.player.y - ip.y
                         if abs(dx) < 50 and abs(dy) < 60:
                             near_install = True
-                            jammer_pen = 0.0
-                            for j in self.current_level.jammers:
-                                if j.alive:
-                                    jammer_pen += j.get_signal_penalty(ip.x, ip.y)
                             self.install_minigame.start(
-                                self.player.character.install_skill, jammer_pen)
+                                self.player.character.install_skill,
+                                self._jammer_penalty(ip.x, ip.y),
+                                perfect="MIMOSA" in self.menu_screen.easter_found)
                             self.state = GameState.INSTALLING
                             break
                 if not near_install and self.current_level:
@@ -6389,6 +6473,8 @@ class Game:
                 self.paused_from = self.state
                 self.state = GameState.PAUSED
                 self.pause_selected = 0
+            elif key == pygame.K_q:
+                self._use_special()
             elif key == pygame.K_e:
                 if self.boss_fight.try_install_antenna(self.player.x, self.player.y):
                     self.particles.emit_signal(self.player.x, self.player.y - 30, SIGNAL_GOOD)
@@ -6458,7 +6544,7 @@ class Game:
                 return
             keys = pygame.key.get_pressed()
             self.player.handle_input(keys)
-            self.player.update(self.current_level.platforms,
+            self.player.update(self._solid_platforms(),
                                self.current_level.cables,
                                self.current_level.poles, dt)
             if getattr(self.player, 'footstep_triggered', False):
@@ -6470,7 +6556,11 @@ class Game:
             self.particles.update(dt)
             self.signal_level = self._compute_signal_level()
             self.hud.update(dt, self.player.score)
+            char = self.player.character
+            rebooting = isinstance(char, MorXel) and char.special_active  # camiones apagados
             for comp in list(self.current_level.competitors):
+                if rebooting:
+                    continue
                 comp.update(dt)
                 comp_rect = comp.get_rect()
                 pl_rect = self.player.get_rect()
@@ -6502,7 +6592,8 @@ class Game:
                                 self.particles.emit_spark(jammer.x, jammer.y - jammer.height)
             for npc in self.current_level.npcs:
                 npc.update(dt)
-                npc.check_proximity(self.player.x, self.player.y)
+                if npc.check_proximity(self.player.x, self.player.y) and isinstance(npc, AurelioHelper):
+                    self.player.health = 100
             for ip in self.current_level.install_points:
                 ip.update(dt)
             self.time_remaining = max(0.0, self.time_remaining - dt)
@@ -6570,7 +6661,7 @@ class Game:
                 self.player.handle_input(SwappedKeys(keys, swapped_keys))
             else:
                 self.player.handle_input(keys)
-            self.player.update(self.current_level.platforms,
+            self.player.update(self._solid_platforms(),
                                self.current_level.cables,
                                self.current_level.poles, dt)
             if getattr(self.player, 'footstep_triggered', False):
