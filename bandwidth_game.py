@@ -138,6 +138,7 @@ class BubbleType(Enum):
 STRINGS = {
     "EN": {
         "title": "BAND//WIDTH",
+        "save_failed": "Your progress could NOT be saved. Check disk space and permissions.",
         "boot_skip": "ENTER: skip",
         "menu_help": "H: Help",
         "subtitle": "A WISP Telecom Platformer",
@@ -263,6 +264,7 @@ STRINGS = {
     },
     "ES": {
         "title": "BAND//WIDTH",
+        "save_failed": "NO se pudo guardar tu progreso. Revisa el espacio en disco y los permisos.",
         "boot_skip": "ENTER: saltar",
         "menu_help": "H: Ayuda",
         "subtitle": "Un juego de plataformas WISP",
@@ -388,6 +390,7 @@ STRINGS = {
     },
     "PT": {
         "title": "BAND//WIDTH",
+        "save_failed": "NÃO foi possível salvar seu progresso. Verifique o espaço em disco e as permissões.",
         "boot_skip": "ENTER: pular",
         "menu_help": "H: Ajuda",
         "subtitle": "Um jogo de plataforma WISP",
@@ -4938,26 +4941,68 @@ class ProgressionManager:
 class BootScreen:
     """Green monospace boot text on black background."""
 
-    BOOT_LINES = [
-        "========================================",
-        "  BAND//WIDTH  v2.6.0",
-        "  A WISP Telecom Platformer Runner",
-        "========================================",
-        "  (c) 2026 BAND//WIDTH",
-        "  Para WISPA, WISPMX & ABRINT",
-        "  Inspired by every WISP tech who",
-        "  climbs towers to connect the world.",
-        "========================================",
-        "",
-        "INITIALIZING SPECTRUM ANALYZER...",
-        "LOADING FREQUENCY TABLES...",
-        "CALIBRATING RF MODULE...",
-        "CHECKING ANTENNA ARRAY... OK",
-        "LOADING CITY DATABASE... 10 CITIES FOUND",
-        "CONNECTING TO WISP NETWORK... LINKED",
-        "BAND//WIDTH ENGINE READY",
-        "PRESS ENTER TO START",
-    ]
+    BOOT_LINES = {
+        "EN": [
+            "========================================",
+            "  BAND//WIDTH  v2.6.0",
+            "  A WISP Telecom Platformer Runner",
+            "========================================",
+            "  (c) 2026 BAND//WIDTH",
+            "  Para WISPA, WISPMX & ABRINT",
+            "  Inspired by every WISP tech who",
+            "  climbs towers to connect the world.",
+            "========================================",
+            "",
+            "INITIALIZING SPECTRUM ANALYZER...",
+            "LOADING FREQUENCY TABLES...",
+            "CALIBRATING RF MODULE...",
+            "CHECKING ANTENNA ARRAY... OK",
+            "LOADING CITY DATABASE... 10 CITIES FOUND",
+            "CONNECTING TO WISP NETWORK... LINKED",
+            "BAND//WIDTH ENGINE READY",
+            "PRESS ENTER TO START",
+        ],
+        "ES": [
+            "========================================",
+            "  BAND//WIDTH  v2.6.0",
+            "  Un juego de plataformas y telecom WISP",
+            "========================================",
+            "  (c) 2026 BAND//WIDTH",
+            "  Para WISPA, WISPMX & ABRINT",
+            "  Inspirado en cada técnico WISP que",
+            "  sube torres para conectar al mundo.",
+            "========================================",
+            "",
+            "INICIANDO ANALIZADOR DE ESPECTRO...",
+            "CARGANDO TABLAS DE FRECUENCIA...",
+            "CALIBRANDO MÓDULO RF...",
+            "REVISANDO ARREGLO DE ANTENAS... OK",
+            "CARGANDO CIUDADES... 10 ENCONTRADAS",
+            "CONECTANDO A LA RED WISP... ENLAZADO",
+            "MOTOR BAND//WIDTH LISTO",
+            "PRESIONA ENTER PARA INICIAR",
+        ],
+        "PT": [
+            "========================================",
+            "  BAND//WIDTH  v2.6.0",
+            "  Um jogo de plataforma e telecom WISP",
+            "========================================",
+            "  (c) 2026 BAND//WIDTH",
+            "  Para WISPA, WISPMX & ABRINT",
+            "  Inspirado em cada técnico WISP que",
+            "  sobe torres para conectar o mundo.",
+            "========================================",
+            "",
+            "INICIANDO ANALISADOR DE ESPECTRO...",
+            "CARREGANDO TABELAS DE FREQUÊNCIA...",
+            "CALIBRANDO MÓDULO RF...",
+            "VERIFICANDO CONJUNTO DE ANTENAS... OK",
+            "CARREGANDO CIDADES... 10 ENCONTRADAS",
+            "CONECTANDO À REDE WISP... CONECTADO",
+            "MOTOR BAND//WIDTH PRONTO",
+            "PRESSIONE ENTER PARA INICIAR",
+        ],
+    }
 
     def __init__(self):
         self.current_line = 0
@@ -4979,14 +5024,14 @@ class BootScreen:
         if self.line_pause > 0:
             self.line_pause -= dt
             return
-        if self.current_line >= len(self.BOOT_LINES):
+        if self.current_line >= len(self.BOOT_LINES[current_language]):
             self.line_timer += dt
             if self.line_timer > 1.5:
                 self.done = True
             return
         self.line_timer += dt
         self.cursor_blink += dt
-        current_text = self.BOOT_LINES[self.current_line]
+        current_text = self.BOOT_LINES[current_language][self.current_line]
         if self.line_timer >= self.char_speed:
             self.line_timer = 0.0
             self.char_index += 1
@@ -5008,8 +5053,8 @@ class BootScreen:
         for i, line_text in enumerate(self.lines_shown):
             txt_surf = self.font.render(f"> {line_text}", True, green)
             surface.blit(txt_surf, (60, y + i * 32))
-        if self.current_line < len(self.BOOT_LINES):
-            partial = self.BOOT_LINES[self.current_line][:self.char_index]
+        if self.current_line < len(self.BOOT_LINES[current_language]):
+            partial = self.BOOT_LINES[current_language][self.current_line][:self.char_index]
             txt_surf = self.font.render(f"> {partial}", True, green)
             line_y = y + len(self.lines_shown) * 32
             surface.blit(txt_surf, (60, line_y))
@@ -5555,50 +5600,140 @@ class GameOverScreen:
 class CreditsScreen:
     """Scrolling credits with character sprites."""
 
-    CREDITS_LINES = [
-        "",
-        "BAND//WIDTH",
-        "A WISP Telecom Platformer",
-        "",
-        "--- DESIGN & PROGRAMMING ---",
-        "Procedurally Generated with Love",
-        "",
-        "--- CHARACTERS ---",
-        "Rico - The Cable Tech",
-        "Ing. Vero - The RF Engineer",
-        "Don Aurelio - The Old School Tech",
-        "MorXel - The Digital Entity",
-        "",
-        "--- INSPIRED BY ---",
-        "Every WISP technician who climbs towers",
-        "in rain, heat, and wind to keep",
-        "communities connected.",
-        "",
-        "--- SPECIAL THANKS ---",
-        "WISPA - Wireless Internet Service",
-        "        Providers Association",
-        "WISPMX - WISPs de México",
-        "ABRINT - Associação Brasileira de",
-        "         Provedores de Internet",
-        "",
-        "--- MUSIC & SOUND ---",
-        "All audio procedurally generated",
-        "using numpy waveforms",
-        "",
-        "--- ART ---",
-        "All graphics rendered with",
-        "pygame.draw primitives",
-        "Zero external assets!",
-        "",
-        "",
-        "Para todos los que conectan",
-        "al mundo, un poste a la vez.",
-        "",
-        "© 2026 BAND//WIDTH",
-        "Para WISPA, WISPMX & ABRINT",
-        "",
-        "",
-    ]
+    CREDITS_LINES = {
+        "EN": [
+            "",
+            "BAND//WIDTH",
+            "A WISP Telecom Platformer",
+            "",
+            "--- DESIGN & PROGRAMMING ---",
+            "Procedurally Generated with Love",
+            "",
+            "--- CHARACTERS ---",
+            "Rico - The Cable Tech",
+            "Ing. Vero - The RF Engineer",
+            "Don Aurelio - The Old School Tech",
+            "MorXel - The Digital Entity",
+            "",
+            "--- INSPIRED BY ---",
+            "Every WISP technician who climbs towers",
+            "in rain, heat, and wind to keep",
+            "communities connected.",
+            "",
+            "--- SPECIAL THANKS ---",
+            "WISPA - Wireless Internet Service",
+            "        Providers Association",
+            "WISPMX - WISPs de México",
+            "ABRINT - Associação Brasileira de",
+            "         Provedores de Internet",
+            "",
+            "--- MUSIC & SOUND ---",
+            "All audio procedurally generated",
+            "using numpy waveforms",
+            "",
+            "--- ART ---",
+            "All graphics rendered with",
+            "pygame.draw primitives",
+            "Zero external assets!",
+            "",
+            "",
+            "For everyone who connects",
+            "the world, one pole at a time.",
+            "",
+            "© 2026 BAND//WIDTH",
+            "Para WISPA, WISPMX & ABRINT",
+            "",
+            "",
+        ],
+        "ES": [
+            "",
+            "BAND//WIDTH",
+            "Un juego de plataformas WISP",
+            "",
+            "--- DISEÑO Y PROGRAMACIÓN ---",
+            "Generado por código, con cariño",
+            "",
+            "--- PERSONAJES ---",
+            "Rico - El técnico de cable",
+            "Ing. Vero - La ingeniera de RF",
+            "Don Aurelio - El técnico de la vieja escuela",
+            "MorXel - La entidad digital",
+            "",
+            "--- INSPIRADO EN ---",
+            "Cada técnico WISP que sube torres",
+            "con lluvia, calor y viento para mantener",
+            "conectadas a las comunidades.",
+            "",
+            "--- AGRADECIMIENTOS ---",
+            "WISPA - Wireless Internet Service",
+            "        Providers Association",
+            "WISPMX - WISPs de México",
+            "ABRINT - Associação Brasileira de",
+            "         Provedores de Internet",
+            "",
+            "--- MÚSICA Y SONIDO ---",
+            "Todo el audio se genera por código",
+            "con formas de onda de numpy",
+            "",
+            "--- ARTE ---",
+            "Todos los gráficos se dibujan con",
+            "primitivas de pygame.draw",
+            "¡Sin recursos externos!",
+            "",
+            "",
+            "Para todos los que conectan",
+            "al mundo, un poste a la vez.",
+            "",
+            "© 2026 BAND//WIDTH",
+            "Para WISPA, WISPMX & ABRINT",
+            "",
+            "",
+        ],
+        "PT": [
+            "",
+            "BAND//WIDTH",
+            "Um jogo de plataforma WISP",
+            "",
+            "--- DESIGN E PROGRAMAÇÃO ---",
+            "Gerado por código, com carinho",
+            "",
+            "--- PERSONAGENS ---",
+            "Rico - O técnico de cabos",
+            "Ing. Vero - A engenheira de RF",
+            "Don Aurelio - O técnico da velha guarda",
+            "MorXel - A entidade digital",
+            "",
+            "--- INSPIRADO EM ---",
+            "Cada técnico WISP que sobe torres",
+            "com chuva, calor e vento para manter",
+            "as comunidades conectadas.",
+            "",
+            "--- AGRADECIMENTOS ---",
+            "WISPA - Wireless Internet Service",
+            "        Providers Association",
+            "WISPMX - WISPs de México",
+            "ABRINT - Associação Brasileira de",
+            "         Provedores de Internet",
+            "",
+            "--- MÚSICA E SOM ---",
+            "Todo o áudio é gerado por código",
+            "com formas de onda do numpy",
+            "",
+            "--- ARTE ---",
+            "Todos os gráficos são desenhados com",
+            "primitivas do pygame.draw",
+            "Sem recursos externos!",
+            "",
+            "",
+            "Para todos os que conectam",
+            "o mundo, um poste de cada vez.",
+            "",
+            "© 2026 BAND//WIDTH",
+            "Para WISPA, WISPMX & ABRINT",
+            "",
+            "",
+        ],
+    }
 
     def __init__(self):
         self.scroll_y = 0.0
@@ -5616,7 +5751,7 @@ class CreditsScreen:
     def update(self, dt):
         self.scroll_y += self.scroll_speed * dt
         self.char_dance_phase += dt * 3
-        total_h = len(self.CREDITS_LINES) * 40 + 200
+        total_h = len(self.CREDITS_LINES[current_language]) * 40 + 200
         if self.scroll_y > total_h:
             self.done = True
 
@@ -5631,7 +5766,7 @@ class CreditsScreen:
         if self.font_large is None:
             self.font_large = pygame.font.Font(None, 40)
             self.font_medium = pygame.font.Font(None, 30)
-        for i, line in enumerate(self.CREDITS_LINES):
+        for i, line in enumerate(self.CREDITS_LINES[current_language]):
             ly = HEIGHT + i * 40 - int(self.scroll_y)
             if ly < -40 or ly > HEIGHT - 150:  # abajo bailan los personajes
                 continue
@@ -5641,7 +5776,7 @@ class CreditsScreen:
             elif line == "BAND//WIDTH":
                 color = CYAN
                 font = self.font_large
-            elif line.startswith("©") or line.startswith("Para"):
+            elif line.startswith("©") or line.startswith(("Para", "For ")):
                 color = YELLOW
                 font = self.font_medium
             else:
@@ -6351,6 +6486,7 @@ class Game:
         self.paused_from = GameState.PLAYING
         self.death_timer = 0.0
         self.exit_zone_rect = None
+        self.save_failed = False
         self.saved_progression = None  # partida guardada, mientras una nueva no se guarde
         saved = self.save_manager.load()
         if saved:
@@ -6372,7 +6508,10 @@ class Game:
     def _save(self):
         if self.save_manager.save(self.progression, current_language, self.menu_screen.easter_found):
             self.saved_progression = None
+            self.save_failed = False
             self.menu_screen.set_has_save(True)
+        else:
+            self.save_failed = True
 
     def _ensure_music(self, track):
         """Start music track if not already playing."""
@@ -6959,6 +7098,12 @@ class Game:
             else:
                 surface.fill(BLACK)
             self.help_screen.draw(surface)
+
+        if self.save_failed and self.state in (GameState.LEVEL_COMPLETE, GameState.CREDITS,
+                                               GameState.MAIN_MENU):
+            warn = fit_text(t("save_failed"), 32, WHITE, WIDTH - 40)
+            pygame.draw.rect(surface, (170, 30, 40), (0, 0, WIDTH, 48))
+            surface.blit(warn, (WIDTH // 2 - warn.get_width() // 2, 24 - warn.get_height() // 2))
 
         pygame.display.flip()
 

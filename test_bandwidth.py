@@ -86,11 +86,16 @@ def check_level(num):
     level = B.LevelGenerator().generate(B.get_city_for_level(num), num)
     wind = B.CITY_DATA[level.city_idx]["weather"]["wind"] * 0.1
     p = B.Player(B.Rico, level.spawn_x, level.spawn_y)
-    exit_rect = pygame.Rect(level.exit_x - 30, level.spawn_y - 80, 60, 80)
+    exit_rect = pygame.Rect(level.exit_x - 30, level.exit_y - 80, 60, 80)
+    solids = [q.rect for q in level.platforms]
+    if exit_rect.bottom != solids[-1].top or exit_rect.right > solids[-1].right \
+            or exit_rect.collidelist(solids) >= 0:
+        return f"nivel {num}: la salida no está de pie y libre sobre la última azotea"
     goals = [(f"antena {i + 1}", (ip.x, ip.y),
               lambda p, ip=ip: abs(p.x - ip.x) < 50 and abs(p.y - ip.y) < 60)
              for i, ip in enumerate(sorted(level.install_points, key=lambda ip: ip.x))]
-    goals.append(("salida", exit_rect.midbottom, lambda p: p.get_rect().colliderect(exit_rect)))
+    goals.append(("salida", exit_rect.midbottom,  # de pie en la azotea, no solo rozarla al saltar
+                  lambda p: p.on_ground and p.y == exit_rect.bottom and p.get_rect().colliderect(exit_rect)))
     blocks = 0
     for name, target, goal in goals:
         path = plan(p, level, goal, target, wind)
@@ -120,6 +125,22 @@ def random_walk(num):
             if not busy:
                 worst = max(worst, abs(p.x - ox), abs(p.y - oy))
     return worst
+
+
+def check_swing():
+    """Colgado sin tocar nada: oscila bajo el cable. Con la flecha fija: no da la vuelta."""
+    for dx in (-50, -20, 20, 50):
+        for held in (Keys(), keys_for(1)):
+            cable = B.FiberCable(0, 0, 110, 10)
+            p = B.Player(B.Rico, cable.mid_x + dx, cable.mid_y + 30)
+            p.handle_key_down(pygame.K_e, [], [cable], [])
+            start, sides = abs(cable.swing_angle), set()
+            for _ in range(600):
+                p.handle_input(held)
+                p.update([], [cable], [], DT)
+                sides.add(cable.swing_angle > 0)
+                assert abs(cable.swing_angle) <= (math.pi / 2 if held else start) + 0.05, (dx, cable.swing_angle)
+            assert held or len(sides) == 2, "no oscila"
 
 
 def new_game():
@@ -203,6 +224,18 @@ def check_save():
     g._handle_key_down(enter)
     assert g.state == B.GameState.CITY_MAP and 1 in g.progression.completed_levels
     assert open(save).read() == before and not os.path.exists(save + ".tmp")
+    # si no se puede escribir, el jugador se entera y el archivo anterior sigue intacto
+    replace, os.replace = os.replace, lambda *a: (_ for _ in ()).throw(OSError("disco lleno"))
+    try:
+        g._start_level(2)
+        g._complete_level()
+        assert g.save_failed and open(save).read() == before
+        g.render()
+        assert g.screen.get_at((2, 2))[:3] == (170, 30, 40), "falta el aviso en pantalla"
+    finally:
+        os.replace = replace
+    g._complete_level()
+    assert not g.save_failed and "2" in json.load(open(save))["progression"]["completed_levels"]
     clean()
 
 
@@ -265,6 +298,6 @@ if __name__ == "__main__":
     print("OK niveles: antenas y salida alcanzables en los 30")
     assert worst <= MAX_JUMP_PX, f"teletransporte de {worst:.0f}px"
     print(f"OK sin teletransportes: mayor movimiento en un frame {worst:.0f}px")
-    for check in (check_timers, check_save, check_boss):
+    for check in (check_swing, check_timers, check_save, check_boss):
         check()
         print("OK", check.__name__)
