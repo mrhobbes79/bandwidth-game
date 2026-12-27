@@ -2,7 +2,7 @@
 
 **A lateral platformer runner about WISP telecom technicians doing parkour on real infrastructure across Latin American and American cities.**
 
-Hollow Knight × Rick & Morty style. Built entirely in Python + Pygame with procedural art and audio — zero external assets.
+Built entirely in Python + Pygame with procedural art and audio — zero external assets.
 
 ## Requirements
 
@@ -27,6 +27,7 @@ python bandwidth_game.py
 | E | Interact / Install Antenna |
 | Q | Special Ability |
 | ESC | Pause |
+| H | Help |
 | F | Toggle Fullscreen |
 | TAB | Skip Dialog / Cutscene |
 
@@ -34,10 +35,10 @@ python bandwidth_game.py
 
 | Character | Unlock | Special |
 |---|---|---|
-| Rico | Starter | Cable Whip — fiber lasso to reach far poles |
-| Ing. Vero | Beat CDMX | Spectrum Scan — freeze jammers for 3s |
-| Don Aurelio | Reach Level 15 | Señal Fantasma — ghost relay antenna |
-| MorXel | Beat the game | Reboot Reality — reset all obstacles |
+| Rico | Starter | Cable Whip — fiber lasso that pulls him to a pole up to 350 px ahead |
+| Ing. Vero | Beat CDMX | Spectrum Scan — freeze nearby jammers for 3s |
+| Don Aurelio | Beat São Paulo (level 15) | Señal Fantasma — ghost relay antenna: solid to stand on, jammers can't touch your signal for 5s |
+| MorXel | Beat the game | Reboot Reality — reset all obstacles: trucks back to their start and off, jammers frozen for 4s |
 
 ## Cities (30 Levels)
 
@@ -54,10 +55,16 @@ python bandwidth_game.py
 
 ## Easter Eggs
 
-Type in the main menu:
+Type in the main menu (type it again to turn it off):
 - **WISPA** → +25% speed boost
 - **MIMOSA** → Perfect signal on all installs
-- **CAMBIUM** → Aurelio helper NPC appears
+- **CAMBIUM** → Aurelio helper NPC appears by the first antenna and restores your health
+
+## Self-check
+
+```bash
+python test_bandwidth.py   # level reachability, physics, timers, saves, final boss
+```
 
 ## Credits
 
