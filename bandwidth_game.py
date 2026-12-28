@@ -196,8 +196,8 @@ STRINGS = {
         "unlock_aurelio": "Complete São Paulo (level 15)",
         "unlock_morxel": "Beat the final boss (level 30)",
         "code_wispa": "+25% speed!",
-        "code_mimosa": "perfect signal!",
-        "code_cambium": "Don Aurelio is here to help!",
+        "code_michelada": "perfect signal!",
+        "code_cambalache": "Don Aurelio is here to help!",
         "aurelio_tip": "Lost, kid? Take a breather. Install every antenna, then head for the exit.",
         "confirm_new": "Starting over erases your progress. ENTER: confirm  |  other key: cancel",
         "save_damaged": "Your save file was damaged. It was set aside as a .bak copy.",
@@ -340,8 +340,8 @@ STRINGS = {
         "unlock_aurelio": "Completa São Paulo (nivel 15)",
         "unlock_morxel": "Vence al jefe final (nivel 30)",
         "code_wispa": "¡+25% de velocidad!",
-        "code_mimosa": "¡señal perfecta!",
-        "code_cambium": "¡Don Aurelio viene a ayudar!",
+        "code_michelada": "¡señal perfecta!",
+        "code_cambalache": "¡Don Aurelio viene a ayudar!",
         "aurelio_tip": "¿Perdido, muchacho? Toma aire. Instala todas las antenas y luego busca la salida.",
         "confirm_new": "Empezar de nuevo borra tu progreso. ENTER: confirmar  |  otra tecla: cancelar",
         "save_damaged": "Tu partida guardada estaba dañada. Se apartó como copia .bak.",
@@ -484,8 +484,8 @@ STRINGS = {
         "unlock_aurelio": "Complete São Paulo (nível 15)",
         "unlock_morxel": "Vença o chefe final (nível 30)",
         "code_wispa": "+25% de velocidade!",
-        "code_mimosa": "sinal perfeito!",
-        "code_cambium": "Don Aurelio veio ajudar!",
+        "code_michelada": "sinal perfeito!",
+        "code_cambalache": "Don Aurelio veio ajudar!",
         "aurelio_tip": "Perdido, garoto? Respire fundo. Instale todas as antenas e depois procure a saída.",
         "confirm_new": "Recomeçar apaga seu progresso. ENTER: confirmar  |  outra tecla: cancelar",
         "save_damaged": "Seu jogo salvo estava danificado. Foi guardado como cópia .bak.",
@@ -4091,7 +4091,7 @@ class NPCClient:
 
 
 class AurelioHelper(NPCClient):
-    """CAMBIUM: Don Aurelio waits by the first antenna; talking to him restores health."""
+    """CAMBALACHE: Don Aurelio waits by the first antenna; talking to him restores health."""
 
     def __init__(self, x, y):
         super().__init__(x, y)
@@ -5841,6 +5841,8 @@ class LanguageSelectScreen:
 class MainMenuScreen:
     """Main menu with animated background and easter egg input."""
 
+    CODES = ("WISPA", "MICHELADA", "CAMBALACHE")
+
     def __init__(self):
         self.selected = 0
         self.options = ["start", "select_char", "options", "quit"]
@@ -5855,6 +5857,11 @@ class MainMenuScreen:
         self.has_save = val
         if val and "continue_game" not in self.options:
             self.options = ["continue_game", "start", "select_char", "options", "quit"]
+
+    def code_wants(self, letter):
+        """La letra sigue un código a medio escribir (dos letras o más puestas): es del código, no un atajo."""
+        typed = self.easter_buffer + letter
+        return any(typed.endswith(code[:n]) for code in self.CODES for n in range(3, len(code) + 1))
 
     def handle_input(self, key):
         confirmed, self.confirm_new = self.confirm_new, False  # cualquier otra tecla cancela
@@ -5873,7 +5880,7 @@ class MainMenuScreen:
                 self.easter_buffer += char
                 if len(self.easter_buffer) > 10:
                     self.easter_buffer = self.easter_buffer[-10:]
-                for code in ("WISPA", "MIMOSA", "CAMBIUM"):
+                for code in self.CODES:
                     if code in self.easter_buffer:
                         self.easter_found ^= {code}  # escribirlo otra vez lo apaga
                         self.flash_msg = f"{code}: " + (
@@ -6718,6 +6725,8 @@ class OptionsScreen:
 # SECTION 20: SAVE SYSTEM
 # ============================================================
 SAVE_FILE = os.path.join(os.path.expanduser("~"), "bandwidth_save.json")
+# Códigos que cambiaron de nombre: un guardado viejo conserva su efecto
+OLD_CODES = {"MIMOSA": "MICHELADA", "CAMBIUM": "CAMBALACHE"}
 
 
 class SaveManager:
@@ -6763,7 +6772,7 @@ class SaveManager:
                 data = json.load(f)
             if data.get("selected_language", "ES") not in STRINGS:
                 data["selected_language"] = "ES"
-            set(data.get("easter_eggs_found", []))
+            data["easter_eggs_found"] = list({OLD_CODES.get(c, c) for c in data.get("easter_eggs_found", [])})
             ProgressionManager().from_dict(data.get("progression", {}))  # lanza si está dañado
         except Exception:
             # Apartarlo intacto: el siguiente guardado no debe pisarlo
@@ -7215,7 +7224,7 @@ class Game:
         codes = self.menu_screen.easter_found
         if "WISPA" in codes:
             self.player.speed_mult = 1.25
-        if "CAMBIUM" in codes:
+        if "CAMBALACHE" in codes:
             ip = self.current_level.install_points[0]
             self.current_level.npcs.append(AurelioHelper(ip.x - 25, ip.y))
         self.time_remaining = float(self.current_level.time_limit)
@@ -7331,7 +7340,7 @@ class Game:
                 self.state = GameState.MAIN_MENU
 
         elif self.state == GameState.MAIN_MENU:
-            if key == pygame.K_h:
+            if key == pygame.K_h and not self.menu_screen.code_wants("H"):
                 self.help_screen.previous_state = GameState.MAIN_MENU
                 self.state = GameState.HELP
                 return
@@ -7427,7 +7436,7 @@ class Game:
                     self.install_minigame.start(
                         self.player.character.install_skill,
                         self._jammer_penalty(ip.x, ip.y),
-                        perfect="MIMOSA" in self.menu_screen.easter_found)
+                        perfect="MICHELADA" in self.menu_screen.easter_found)
                     self.state = GameState.INSTALLING
                 else:
                     self.player.handle_key_down(key, self.current_level.platforms,

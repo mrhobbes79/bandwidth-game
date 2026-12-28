@@ -57,8 +57,8 @@ python bandwidth_game.py
 
 Type in the main menu (type it again to turn it off):
 - **WISPA** → +25% speed boost
-- **MIMOSA** → Perfect signal on all installs
-- **CAMBIUM** → Aurelio helper NPC appears by the first antenna and restores your health
+- **MICHELADA** → Perfect signal on all installs
+- **CAMBALACHE** → Aurelio helper NPC appears by the first antenna and restores your health
 
 ## Visual effects
 

@@ -330,6 +330,55 @@ def check_save():
     clean()
 
 
+def check_codes():
+    """Los códigos se completan en el menú sin abrir la ayuda, y un guardado viejo conserva su efecto."""
+    save, menu = B.SAVE_FILE, B.GameState.MAIN_MENU
+    if os.path.exists(save):
+        os.remove(save)
+    codes = {"WISPA", "MICHELADA", "CAMBALACHE"}
+
+    def type_word(g, word):
+        g.state = menu
+        for ch in word:
+            g._handle_key_down(getattr(pygame, "K_" + ch.lower()))
+            assert g.state == menu, f"{word}: la {ch} disparó otra cosa ({g.state})"
+
+    def assert_effects(g):
+        g._start_level(1)
+        assert g.player.speed_mult == 1.25
+        assert any(isinstance(n, B.AurelioHelper) for n in g.current_level.npcs)
+        ip = g.current_level.install_points[0]
+        g.player.x, g.player.y = ip.x, ip.y
+        g._handle_key_down(pygame.K_e)
+        assert g.state == B.GameState.INSTALLING and g.install_minigame.perfect
+
+    for B.current_language in B.STRINGS:
+        g = new_game()
+        for code in sorted(codes):
+            type_word(g, "qzmc" + code)  # con letras sueltas antes: el búfer conserva el código entero
+            text = B.STRINGS[B.current_language]["code_" + code.lower()]
+            assert g.menu_screen.flash_msg == f"{code}: {text}", g.menu_screen.flash_msg
+        assert g.menu_screen.easter_found == codes
+    assert_effects(g)
+    for code in codes:  # escribirlo otra vez lo apaga
+        type_word(g, code)
+    assert not g.menu_screen.easter_found
+    g.state = menu
+    g._handle_key_down(pygame.K_h)
+    assert g.state == B.GameState.HELP, "la H sola sigue abriendo la ayuda"
+
+    with open(save, "w") as f:  # guardado de antes del cambio de nombres
+        f.write('{"selected_language":"EN","progression":{"completed_levels":{"3":900}},'
+                '"easter_eggs_found":["MIMOSA","CAMBIUM","WISPA"]}')
+    g = new_game()
+    assert g.menu_screen.easter_found == codes and g.progression.completed_levels == {3: 900}
+    assert g.save_manager.save_settings("EN")  # aun sin pasar por el menú se escriben los nombres nuevos
+    assert sorted(json.load(open(save))["easter_eggs_found"]) == sorted(codes)
+    assert_effects(new_game())
+    os.remove(save)
+    B.current_language = "ES"
+
+
 def check_boss_rules():
     """Pausa y ayuda regresan a la pelea; caer al vacío mata."""
     pygame.key.get_pressed = lambda: Keys()
@@ -407,6 +456,7 @@ if __name__ == "__main__":
     print("OK niveles: antenas y salida alcanzables en los 30")
     assert worst <= MAX_JUMP_PX, f"teletransporte de {worst:.0f}px"
     print(f"OK sin teletransportes: mayor movimiento en un frame {worst:.0f}px")
-    for check in (check_swing, check_timers, check_effects_setting, check_save, check_boss_rules, check_boss):
+    for check in (check_swing, check_timers, check_effects_setting, check_save, check_codes,
+                  check_boss_rules, check_boss):
         check()
         print("OK", check.__name__)
