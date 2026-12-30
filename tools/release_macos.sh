@@ -65,7 +65,7 @@ codesign "${sign[@]}" --entitlements "$W/src/tools/entitlements.plist" "$app"
 codesign --verify --deep --strict "$app"
 
 # Nothing is sent to Apple unless the signed app passes: contents, notices, sound, font, save
-env HOME="$W/home" "$VENV/bin/python" -B "$W/src/tools/check_app.py" "$app"
+"$VENV/bin/python" -B "$W/src/tools/check_app.py" "$app"
 
 # The app gets its own ticket, so that once copied out of the DMG it opens without internet
 if [ -z "$dry" ]; then

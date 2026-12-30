@@ -12,6 +12,7 @@ import json
 import marshal
 import os
 import plistlib
+import pwd
 import subprocess
 import sys
 import tempfile
@@ -131,10 +132,13 @@ def texts(app, exe):
 
 
 def personal():
-    """Strings that would give away who built it."""
-    out = {os.path.expanduser("~"), os.environ.get("USER", ""), os.environ.get("TMPDIR", "").rstrip("/")}
+    """Strings that would give away who built it. From the account, not from $HOME: callers may override it."""
+    me = pwd.getpwuid(os.getuid())
+    out = {me.pw_dir, me.pw_name, os.environ.get("TMPDIR", "").rstrip("/")}
     for key in ("user.name", "user.email"):
-        out.add(subprocess.run(["git", "config", key], capture_output=True, text=True).stdout.strip())
+        git = subprocess.run(["git", "config", key], capture_output=True, text=True, cwd="/",
+                             env=os.environ | {"HOME": me.pw_dir})
+        out.add(git.stdout.strip())
     return [s.encode() for s in out if len(s) > 3]
 
 
