@@ -81,7 +81,8 @@ Folder Contents/Frameworks:
                                   licenses/cpython.txt, licenses/cpython-incorporated-software.rst
   python3.13/lib-dynload/*.so     CPython standard library modules, same license. They contain
                                   expat and libmpdec (covered by the same two files) and HACL*
-                                  (MIT, licenses/hacl.txt).
+                                  (MIT, licenses/hacl.txt). CPython and GLib contain tables from
+                                  the Unicode Character Database: licenses/unicode.txt
   numpy/**/*.so                   NumPy 2.4.3, BSD 3-Clause and the licenses of the code it
                                   includes: licenses/numpy/
   pygame/*.so                     pygame 2.6.1, LGPL 2.1. Includes SDL_gfx code (zlib) and
@@ -95,10 +96,12 @@ Folder Contents/Frameworks/pygame/__dot__dylibs:
                                   Includes TiMidity: licenses/timidity.txt, licenses/LGPL-2.1.txt
   libSDL2_ttf-2.0.0.dylib         SDL_ttf 2.20.1, zlib license. licenses/sdl2_ttf.txt
                                   Includes FreeType 2.12.1 (FTL, licenses/pygame/LICENSE.freetype.txt)
-                                  and HarfBuzz 2.9.1 (licenses/harfbuzz.txt)
+                                  and HarfBuzz 2.9.1 (licenses/harfbuzz.txt). FreeType's BDF and PCF
+                                  drivers: licenses/freetype-bdf-pcf.txt
   libfreetype.6.dylib             FreeType 2.12.1, FreeType License.
                                   licenses/pygame/LICENSE.freetype.txt
-                                  Includes bzip2 1.0.8: licenses/bzip2.txt
+                                  Includes bzip2 1.0.8 (licenses/bzip2.txt) and the BDF and PCF
+                                  drivers (licenses/freetype-bdf-pcf.txt)
   libpng16.16.dylib               libpng 1.6.37. licenses/pygame/LICENSE.png.txt
   libz.1.2.11.zlib-ng.dylib       zlib-ng 2.0.6, zlib license. licenses/zlib-ng.txt,
                                   licenses/pygame/LICENSE.zlib.txt
