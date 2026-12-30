@@ -59,9 +59,11 @@ notarize() { # <file to send>
 }
 
 sign=(--force --options runtime --timestamp --sign "$IDENTITY")
-find "$app/Contents/Frameworks" -type f \( -name '*.so' -o -name '*.dylib' \) -exec codesign "${sign[@]}" {} +  # Inner code first
-codesign "${sign[@]}" "$app/Contents/Frameworks/Python.framework"
-codesign "${sign[@]}" --entitlements "$W/src/tools/entitlements.plist" "$app"
+{
+	find "$app/Contents/Frameworks" -type f \( -name '*.so' -o -name '*.dylib' \) -exec codesign "${sign[@]}" {} +  # Inner code first
+	codesign "${sign[@]}" "$app/Contents/Frameworks/Python.framework"
+	codesign "${sign[@]}" --entitlements "$W/src/tools/entitlements.plist" "$app"
+} >"$W/sign.log" 2>&1 || { cat "$W/sign.log"; exit 1; }  # one line per file otherwise
 codesign --verify --deep --strict "$app"
 
 # Nothing is sent to Apple unless the signed app passes: contents, notices, sound, font, save
@@ -111,7 +113,7 @@ fi
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$W/mnt" "$dmg"
 mounted=1
 shipped="$W/mnt/BANDWIDTH.app"
-codesign --verify --deep --strict --verbose=2 "$shipped"
+codesign --verify --deep --strict "$shipped"
 codesign --verify --strict --verbose=2 "$dmg"
 lipo "$shipped/Contents/MacOS/BANDWIDTH" -verify_arch arm64
 if [ -z "$dry" ]; then
