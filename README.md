@@ -74,6 +74,30 @@ python test_bandwidth.py   # level reachability, physics, timers, saves, final b
 python test_visual.py      # font, every screen and city draws, platform edges stay readable
 ```
 
+## macOS app
+
+```bash
+tools/release_macos.sh --dry   # signed, nothing sent to Apple: build/final/BANDWIDTH-macos-dry.dmg
+tools/release_macos.sh         # notarized and stapled:         build/final/BANDWIDTH-macos.dmg
+```
+
+It builds the committed HEAD for Apple Silicon, macOS 14 or newer. Needs python.org's Python 3.13, the Developer ID
+certificate in the keychain and, for the second form, the `mesquite` notarytool profile. Build pins are in
+[requirements-build.txt](requirements-build.txt); the first run creates `build/venv`, apart from your own venv.
+`tools/check_app.py` runs on the signed app before anything is sent: no GPL font, every binary named in the notices,
+no personal paths, and the real executable reaches level 1 with sound, its font and your save.
+
+The app ships [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and [licenses/](licenses). Publishing the DMG
+also means hosting the source archives listed in [docs/lgpl-sources.md](docs/lgpl-sources.md) beside it.
+
+**Using your own version of an LGPL library.** Replace the file inside `BANDWIDTH.app`, keeping its name
+(`Contents/Frameworks/pygame/__dot__dylibs/` for the libraries, `Contents/Frameworks/pygame/` and
+`Contents/Resources/pygame/` for pygame's modules), then sign the app again:
+
+```bash
+codesign --force --deep --sign - /path/to/BANDWIDTH.app
+```
+
 ## Credits
 
 © 2026 BAND//WIDTH | Para WISPA, WISPMX & ABRINT
@@ -87,6 +111,8 @@ Font: [Outfit](https://github.com/Outfitio/Outfit-Fonts) Bold, copyright 2021 Th
 
 - Free to play for noncommercial use.
 - No redistribution, no modified versions and no commercial use without written permission.
+- One [additional permission for LGPL components](LICENSE-EXCEPTION.md): for your own use you may replace the LGPL
+  libraries shipped with the macOS app, and reverse engineer it to debug such changes.
 - ISPs and event organizers who want to host, brand or show the game: please ask through https://github.com/mrhobbes79.
 
 This license applies from this version on. This is a summary; [LICENSE.md](LICENSE.md) is what counts.

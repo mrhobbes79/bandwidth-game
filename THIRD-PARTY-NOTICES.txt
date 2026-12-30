@@ -1,0 +1,135 @@
+BAND//WIDTH for macOS - THIRD-PARTY NOTICES
+
+BAND//WIDTH itself is Copyright 2026 Mesquite Tech S.A. de C.V. (Rigel Open Labs),
+under PolyForm Strict 1.0.0 (LICENSE.md) with an additional permission for the LGPL
+components (LICENSE-EXCEPTION.md). The components below belong to their authors and
+keep their own licenses. Nothing in BAND//WIDTH's license limits your rights under them.
+
+License texts are in the "licenses" folder.
+
+
+======================================================================
+THIS GAME USES PYGAME, LICENSED UNDER THE GNU LGPL VERSION 2.1
+======================================================================
+
+pygame 2.6.1 - Python Game Library
+Copyright (C) 2000-2001 Pete Shinners and the pygame contributors
+GNU Lesser General Public License version 2.1: licenses/LGPL-2.1.txt
+Source code: https://github.com/pygame/pygame/archive/refs/tags/2.6.1.tar.gz
+pygame is used unmodified. Its .py modules are shipped as source inside the app.
+
+
+======================================================================
+OTHER LGPL LIBRARIES
+======================================================================
+
+Shipped as separate files, unmodified, as built for the pygame 2.6.1 macOS wheel.
+
+GLib 2.80.0 (with gthread)     LGPL 2.1 or later
+  https://download.gnome.org/sources/glib/2.80/glib-2.80.0.tar.xz
+GNU gettext 0.21 (libintl)     LGPL 2.1 or later, Copyright (C) Free Software Foundation, Inc.
+  https://ftp.gnu.org/gnu/gettext/gettext-0.21.tar.gz
+libsndfile 1.1.0               LGPL 2.1 or later, Copyright (C) Erik de Castro Lopo and others
+  https://github.com/libsndfile/libsndfile/releases/download/1.1.0/libsndfile-1.1.0.tar.xz
+mpg123 1.30.2 (libmpg123)      LGPL 2.1, Copyright (c) 1995-2020 Michael Hipp and others
+  https://downloads.sourceforge.net/sourceforge/mpg123/mpg123-1.30.2.tar.bz2
+FluidSynth 2.2.8               LGPL 2.1 or later, Copyright (C) Peter Hanappe and others
+  https://github.com/FluidSynth/fluidsynth/archive/refs/tags/v2.2.8.tar.gz
+TiMidity (inside SDL_mixer)    used under the GNU LGPL, Copyright (C) 1995 Tuukka Toivonen
+  https://www.libsdl.org/projects/SDL_mixer/release/SDL2_mixer-2.6.3.tar.gz
+
+The build scripts for all of them are part of the pygame source archive above
+(buildconfig/manylinux-build and buildconfig/macdependencies).
+
+
+======================================================================
+USING YOUR OWN VERSION OF AN LGPL LIBRARY
+======================================================================
+
+For your own use you may replace any of them with a modified, interface-compatible
+version (LICENSE-EXCEPTION.md).
+
+1. Replace the file inside BANDWIDTH.app, keeping its name:
+     Contents/Frameworks/pygame/__dot__dylibs/   libraries (.dylib)
+     Contents/Frameworks/pygame/                 pygame extension modules (.so)
+     Contents/Resources/pygame/                  pygame Python modules (.py)
+2. Sign the app again on your Mac, in Terminal:
+     codesign --force --deep --sign - /path/to/BANDWIDTH.app
+
+
+======================================================================
+REQUIRED ACKNOWLEDGEMENTS
+======================================================================
+
+Portions of this software are copyright (c) 2022 The FreeType Project
+(www.freetype.org). All rights reserved.
+
+This software is based in part on the work of the Independent JPEG Group.
+
+
+======================================================================
+EVERY BINARY IN THE APP
+======================================================================
+
+Folder Contents/MacOS:
+  BANDWIDTH                       PyInstaller 6.22.3 bootloader (GPL 2.0 with an exception that
+                                  allows distributing it in any program); its runtime hooks are
+                                  Apache 2.0. licenses/pyinstaller-COPYING.txt, licenses/Apache-2.0.txt
+
+Folder Contents/Frameworks:
+  Python                          CPython 3.13.5 (Python.framework), PSF license.
+                                  licenses/cpython.txt, licenses/cpython-incorporated-software.rst
+  python3.13/lib-dynload/*.so     CPython standard library modules, same license. They contain
+                                  expat and libmpdec (covered by the same two files) and HACL*
+                                  (MIT, licenses/hacl.txt).
+  numpy/**/*.so                   NumPy 2.4.3, BSD 3-Clause and the licenses of the code it
+                                  includes: licenses/numpy/
+  pygame/*.so                     pygame 2.6.1, LGPL 2.1. Includes SDL_gfx code (zlib) and
+                                  sse2neon (MIT): licenses/pygame/
+
+Folder Contents/Frameworks/pygame/__dot__dylibs:
+  libSDL2-2.0.0.dylib             SDL 2.28.4, zlib license. licenses/pygame/LICENSE.sdl2.txt
+                                  Includes HIDAPI (used under its BSD license) and yuv2rgb (BSD):
+                                  licenses/sdl2-hidapi-BSD.txt, licenses/sdl2-yuv2rgb-BSD.txt
+  libSDL2_mixer-2.0.0.dylib       SDL_mixer 2.6.3, zlib license. licenses/pygame/LICENSE.sdl2_mixer.txt
+                                  Includes TiMidity: licenses/timidity.txt, licenses/LGPL-2.1.txt
+  libSDL2_ttf-2.0.0.dylib         SDL_ttf 2.20.1, zlib license. licenses/sdl2_ttf.txt
+                                  Includes FreeType 2.12.1 (FTL, licenses/pygame/LICENSE.freetype.txt)
+                                  and HarfBuzz 2.9.1 (licenses/harfbuzz.txt)
+  libfreetype.6.dylib             FreeType 2.12.1, FreeType License.
+                                  licenses/pygame/LICENSE.freetype.txt
+                                  Includes bzip2 1.0.8: licenses/bzip2.txt
+  libpng16.16.dylib               libpng 1.6.37. licenses/pygame/LICENSE.png.txt
+  libz.1.2.11.zlib-ng.dylib       zlib-ng 2.0.6, zlib license. licenses/zlib-ng.txt,
+                                  licenses/pygame/LICENSE.zlib.txt
+  libbrotlicommon.1.0.9.dylib     Brotli 1.0.9, MIT. licenses/brotli.txt
+  libbrotlidec.1.0.9.dylib        Brotli 1.0.9, MIT. licenses/brotli.txt
+  libogg.0.8.5.dylib              libogg 1.3.5, BSD. licenses/pygame/LICENSE.ogg-vorbis.txt
+  libvorbis.0.4.9.dylib           libvorbis 1.3.7, BSD. licenses/pygame/LICENSE.ogg-vorbis.txt
+  libvorbisenc.2.0.12.dylib       libvorbis 1.3.7, BSD. licenses/pygame/LICENSE.ogg-vorbis.txt
+  libvorbisfile.3.3.8.dylib       libvorbis 1.3.7, BSD. licenses/pygame/LICENSE.ogg-vorbis.txt
+  libFLAC.8.dylib                 libFLAC 1.3.4, BSD. licenses/pygame/LICENSE.FLAC.txt
+  libopus.0.dylib                 Opus 1.3.1, BSD. licenses/pygame/LICENSE.opus.txt
+  libopusfile.0.dylib             opusfile 0.12, BSD. licenses/pygame/LICENSE.opusfile.txt
+  libmodplug.1.dylib              libmodplug 0.8.8.5, public domain. licenses/pygame/LICENSE.modplug.txt
+  libmpg123.0.dylib               mpg123 1.30.2, LGPL 2.1. licenses/pygame/LICENSE.mpg123.txt
+  libfluidsynth.3.1.1.dylib       FluidSynth 2.2.8, LGPL 2.1. licenses/pygame/LICENSE.fluidsynth.txt
+  libsndfile.1.0.34.dylib         libsndfile 1.1.0, LGPL 2.1. licenses/libsndfile-LGPL-2.1.txt
+                                  Includes GSM 6.10 (licenses/libsndfile-gsm610.txt) and Apple's ALAC
+                                  (Apache 2.0, licenses/libsndfile-alac.txt, licenses/Apache-2.0.txt)
+  libglib-2.0.0.dylib             GLib 2.80.0, LGPL 2.1 or later. licenses/glib-LGPL-2.1-or-later.txt
+                                  Includes PCRE2 10.42 (BSD): licenses/pcre2.txt
+  libgthread-2.0.0.dylib          GLib 2.80.0, LGPL 2.1 or later. licenses/glib-LGPL-2.1-or-later.txt
+  libintl.8.dylib                 GNU gettext 0.21, LGPL 2.1 or later. licenses/gettext-libintl-LGPL-2.1.txt
+
+
+======================================================================
+OTHER CONTENT
+======================================================================
+
+Outfit Bold font, Copyright 2021 The Outfit Project Authors, SIL Open Font License 1.1:
+licenses/outfit-OFL.txt
+
+licenses/pygame/ holds everything pygame 2.6.1 ships under docs/licenses, including texts
+for libraries that this app does not contain (libjpeg, libtiff, libwebp, SDL_image,
+PortMidi) and an older NumPy text.

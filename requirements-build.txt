@@ -1,0 +1,9 @@
+# Build-only environment for tools/release_macos.sh (never the game venv). Needs python.org Python 3.13, arm64.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+altgraph==0.17.5
+packaging==26.4
+setuptools==84.2.1
+macholib==1.16.4
+pygame==2.6.1
+numpy==2.4.3

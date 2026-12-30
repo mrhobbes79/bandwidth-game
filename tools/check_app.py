@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Checks a built BANDWIDTH.app.   usage: build/venv/bin/python tools/check_app.py <app> [--window]
+
+Static: what is inside (no GPL font, every binary named in the notices, no personal paths).
+Run: the shipped executable, on a copy, from a path with spaces, with a throwaway HOME. The audio engine
+swallows its own errors, so a broken bundle would be silently mute. The probe is appended to the COPY's
+pygame/__init__.py (pygame ships as .py files); nothing of it is in the app that is distributed.
+Video is off unless --window is given.
+"""
+import hashlib
+import json
+import marshal
+import os
+import plistlib
+import subprocess
+import sys
+import tempfile
+import types
+import zipfile
+
+MACHO = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+OLD_SAVE = {"selected_language": "PT", "easter_eggs_found": ["MIMOSA"],
+            "progression": {"completed_levels": {"1": 900, "2": 700}}}
+
+PROBE = r'''
+
+def _bw_probe(out_path):
+    import json, os, sys, traceback
+    real_channel, real_flip = mixer.Channel, display.flip
+
+    class Quiet:                                        # the check must not be heard
+        def __init__(self, i): self.c = real_channel(i)
+        def play(self, *a, **k):
+            self.c.play(*a, **k)
+            self.c.set_volume(0)
+        def set_volume(self, *a): self.c.set_volume(0)
+        def __getattr__(self, name): return getattr(self.c, name)
+    mixer.Channel = Quiet
+
+    def flip():
+        main = sys.modules["__main__"]
+        game = getattr(main, "game", None)
+        if game is None:
+            return real_flip()
+        display.flip = real_flip
+        out = {}
+        try:
+            audio = game.audio
+            out["audio"] = audio.initialized
+            out["sounds"] = sorted(audio.sounds)
+            out["silent"] = sorted(n for n, s in audio.sounds.items() if not sndarray.array(s).any())
+            out["language"] = main.current_language
+            out["completed"] = sorted(game.progression.completed_levels)
+            out["codes"] = sorted(game.menu_screen.easter_found)
+            game._start_level(1)
+            while game._bake_step():
+                pass
+            for _ in range(90):
+                game.update()
+                game.render()
+            out["state"] = game.state.name
+            out["font"] = main.FONT_FILE
+            out["font_ok"] = os.path.isfile(main.FONT_FILE)
+            out["save"] = main.SAVE_FILE
+            game._save()
+            out["saved"] = not game.save_failed
+            out["video"] = display.get_driver()
+            out["sdl"] = list(get_sdl_version())
+            image.save(game.screen, out_path + ".bmp")
+        except BaseException:
+            out["error"] = traceback.format_exc()
+        with open(out_path, "w") as f:
+            json.dump(out, f)
+        os._exit(0)
+    display.flip = flip
+
+'''
+
+
+def files(app):
+    for root, _, names in os.walk(app):
+        for name in names:
+            path = os.path.join(root, name)
+            if not os.path.islink(path):
+                yield path
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def code_strings(code):
+    """Every string inside a code object: file names and constants."""
+    stack = [code]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, types.CodeType):
+            stack += [item.co_filename, *item.co_consts]
+        elif isinstance(item, (tuple, list, frozenset)):
+            stack += item
+        elif isinstance(item, str):
+            yield item
+
+
+def texts(app, exe):
+    """(where, bytes) for every file, plus what is compressed inside the executable and base_library.zip."""
+    from PyInstaller.archive.readers import CArchiveReader
+    for path in files(app):
+        yield os.path.relpath(path, app), read(path)
+        if path.endswith(".zip"):
+            with zipfile.ZipFile(path) as z:
+                for name in z.namelist():
+                    data = z.read(name)
+                    if name.endswith(".pyc"):
+                        data = "\n".join(code_strings(marshal.loads(data[16:]))).encode("utf-8", "replace")
+                    yield f"base_library/{name}", data
+    archive = CArchiveReader(exe)
+    for name, entry in archive.toc.items():
+        if entry[-1] in ("z", "Z"):                      # the PYZ with every pure module
+            pyz = archive.open_embedded_archive(name)
+            for module in pyz.toc:
+                code = pyz.extract(module)
+                if code is not None:
+                    yield f"PYZ/{module}", "\n".join(code_strings(code)).encode("utf-8", "replace")
+        else:
+            data = archive.extract(name)
+            if entry[-1] == "s":                         # entry scripts: marshalled code
+                data = "\n".join(code_strings(marshal.loads(data))).encode("utf-8", "replace")
+            yield f"PKG/{name}", data
+
+
+def personal():
+    """Strings that would give away who built it."""
+    out = {os.path.expanduser("~"), os.environ.get("USER", ""), os.environ.get("TMPDIR", "").rstrip("/")}
+    for key in ("user.name", "user.email"):
+        out.add(subprocess.run(["git", "config", key], capture_output=True, text=True).stdout.strip())
+    return [s.encode() for s in out if len(s) > 3]
+
+
+def check_static(app, exe):
+    with open(f"{app}/Contents/Info.plist", "rb") as f:
+        plist = plistlib.load(f)
+    assert plist["CFBundleIdentifier"] == "com.rigelopenlabs.bandwidth", plist["CFBundleIdentifier"]
+    assert plist["LSMinimumSystemVersion"] == "14.0", plist.get("LSMinimumSystemVersion")
+    assert "Mesquite Tech" in plist["NSHumanReadableCopyright"]
+    res = f"{app}/Contents/Resources"
+    for need in ("assets/fonts/Outfit-Bold.ttf", "assets/fonts/OFL.txt", "THIRD-PARTY-NOTICES.txt", "licenses",
+                 "LICENSE.md", "LICENSE-EXCEPTION.md"):
+        assert os.path.exists(f"{res}/{need}"), f"missing from the app: {need}"
+
+    import pygame
+    gpl = hashlib.sha256(read(os.path.join(os.path.dirname(pygame.__file__), "freesansbold.ttf"))).hexdigest()
+    machos, fonts = [], []
+    for path in files(app):
+        data = read(path)
+        name = os.path.relpath(path, f"{app}/Contents")
+        assert hashlib.sha256(data).hexdigest() != gpl and "freesansbold" not in path, f"GPL font: {name}"
+        assert "__pycache__" not in name, f"bytecode inside the bundle: {name}"
+        if data[:4] in MACHO:
+            machos.append(name)
+        if path.lower().endswith((".ttf", ".otf")):
+            fonts.append(name)
+    assert fonts == ["Resources/assets/fonts/Outfit-Bold.ttf"], fonts
+    print("OK no GPL font; the only font is Outfit")
+
+    with open(f"{res}/THIRD-PARTY-NOTICES.txt", encoding="utf-8") as f:
+        notices = f.read()
+    words = set(notices.split())
+    groups = ("/pygame/", "/numpy/", "/lib-dynload/")
+    unmatched = [m for m in machos if m != "MacOS/BANDWIDTH" and os.path.basename(m) not in words
+                 and not (m.endswith(".so") and any(g in f"/{m}" for g in groups))]
+    assert not unmatched, f"binaries the notices do not name: {unmatched}"
+    shipped = {os.path.basename(m) for m in machos}
+    absent = sorted(w for w in words if w.endswith(".dylib") and "/" not in w and w not in shipped)
+    assert not absent, f"the notices name libraries that are not shipped: {absent}"
+    print(f"OK {len(machos)} binaries, all named in THIRD-PARTY-NOTICES.txt")
+
+    mine, homes = personal(), set()
+    for where, data in texts(app, exe):
+        hit = [s for s in mine if s in data]
+        assert not hit, f"personal data in {where}: {hit}"
+        start = data.find(b"/Users/")
+        while start >= 0:
+            end = start + 7
+            while end < len(data) and (chr(data[end]).isalnum() or data[end] in b"-_."):
+                end += 1
+            homes.add((data[start:end].decode(), where.split("/")[0]))
+            start = data.find(b"/Users/", end)
+    # Build machines inside prebuilt binaries, not ours: runner = the CI that built the pygame wheel,
+    # nad = python.org's macOS release build. A bare "/Users/" is pygame looking for the player's fonts.
+    others = sorted(h for h in homes if h[0] not in ("/Users/runner", "/Users/nad", "/Users/"))
+    assert not others, f"home folders inside the bundle: {others}"
+    print(f"OK no personal data; /Users paths: {sorted({h[0] for h in homes}) or 'none'}")
+
+
+def check_run(app, window):
+    with tempfile.TemporaryDirectory(prefix="bw-check-") as tmp:
+        tmp = os.path.realpath(tmp)
+        copy, home, out = f"{tmp}/copy with spaces/BANDWIDTH.app", f"{tmp}/home", f"{tmp}/probe.json"
+        os.makedirs(home)
+        subprocess.run(["ditto", app, copy], check=True)
+        with open(f"{home}/bandwidth_save.json", "w") as f:
+            json.dump(OLD_SAVE, f)
+        with open(f"{copy}/Contents/Resources/pygame/__init__.py", "a", encoding="utf-8") as f:
+            f.write(PROBE + f"_bw_probe({out!r})\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")} | {"HOME": home}
+        if not window:
+            env["SDL_VIDEODRIVER"] = "dummy"
+        before = sorted(files(copy))
+        run = subprocess.run([f"{copy}/Contents/MacOS/BANDWIDTH"], env=env, cwd="/", capture_output=True,
+                             text=True, timeout=90)
+        assert os.path.isfile(out), f"the app did not reach its first frame ({run.returncode}): {run.stderr[-2000:]}"
+        with open(out) as f:
+            got = json.load(f)
+        assert "error" not in got, got["error"]
+        assert got["audio"] is True, "mute: the audio engine did not initialize"
+        assert {"music_menu", "music_gameplay", "music_boss", "jump"} <= set(got["sounds"]), got["sounds"]
+        assert not got["silent"], f"sounds with no signal: {got['silent']}"
+        print(f"OK audio: {len(got['sounds'])} sounds generated")
+        assert got["state"] == "PLAYING", got["state"]
+        assert got["font_ok"] and got["font"].startswith(f"{copy}/Contents/"), got["font"]
+        assert got["save"] == f"{home}/bandwidth_save.json" and got["saved"], got["save"]
+        assert got["language"] == "PT" and got["completed"] == [1, 2] and got["codes"] == ["MICHELADA"], got
+        assert sorted(os.listdir(home)) == ["bandwidth_save.json"], os.listdir(home)
+        assert sorted(files(copy)) == before, "the app wrote inside its own bundle: that breaks its signature"
+        print(f"OK level 1 running ({got['video']}), font from the bundle, old save loaded and saved in HOME")
+        if os.environ.get("BW_SHOT"):
+            subprocess.run(["sips", "-s", "format", "png", out + ".bmp", "--out", os.environ["BW_SHOT"]],
+                           check=True, capture_output=True)
+
+
+if __name__ == "__main__":
+    app = os.path.abspath(sys.argv[1])
+    check_static(app, f"{app}/Contents/MacOS/BANDWIDTH")
+    check_run(app, "--window" in sys.argv[2:])

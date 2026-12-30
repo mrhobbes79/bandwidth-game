@@ -189,6 +189,16 @@ def check_font():
         B.FONT_FILE = keep
 
 
+def check_credits():
+    """La LGPL pide nombrar a pygame, su copyright y su licencia donde el juego ya muestra créditos."""
+    for lang, lines in B.CreditsScreen.CREDITS_LINES.items():
+        hits = [line for line in lines if "LGPL 2.1" in line]
+        assert len(hits) == 1, f"{lang}: falta la línea de pygame"
+        for part in ("pygame", "© 2000-2001 Pete Shinners", "THIRD-PARTY-NOTICES"):
+            assert part in hits[0], f"{lang}: falta {part}"
+        assert B.get_font(30).render(hits[0], True, B.WHITE).get_width() <= B.WIDTH - 40, f"{lang}: no cabe"
+
+
 def check_loading():
     """La ciudad se hornea en pasos y cualquier avance se puede dibujar."""
     B.CityArt.cache, B.CityArt.active = {}, None
@@ -271,6 +281,8 @@ if __name__ == "__main__":
     print("OK vecinos con piso y aviso de controles invertidos")
     check_loading()
     print("OK carga por pasos")
+    check_credits()
+    print("OK créditos de pygame en los tres idiomas")
     check_screens()
     print("OK pantallas en", *B.STRINGS)
     check_outlines()

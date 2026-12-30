@@ -1,0 +1,130 @@
+#!/bin/bash
+# usage: tools/release_macos.sh [--dry]
+#
+# Exports the committed HEAD, builds BANDWIDTH.app with PyInstaller, signs it with Developer ID, has Apple
+# notarize it and writes build/final/BANDWIDTH-macos.dmg. --dry signs only: nothing is sent, and it writes
+# ...-macos-dry.dmg.
+#
+# Needs python.org's Python 3.13 on Apple Silicon (PYTHON=/path/to/python3), the signing identity in the keychain
+# and, without --dry, the notarytool profile. The first run creates build/venv from requirements-build.txt.
+#
+# One entitlement (tools/entitlements.plist): library validation off, so that a player can use their own build of
+# an LGPL library. See LICENSE-EXCEPTION.md.
+set -euo pipefail
+
+R=$(cd "$(dirname "$0")/.." && pwd -P)
+IDENTITY=${SIGN_IDENTITY:-Developer ID Application: Mesquite Tech S.A. de C.V. (B7QUDTF6GV)}
+PROFILE=${NOTARY_PROFILE:-mesquite}
+PYTHON=${PYTHON:-/Library/Frameworks/Python.framework/Versions/3.13/bin/python3}
+VENV="$R/build/venv"  # build only; the game's own venv/ is never touched
+
+dry=
+case ${1:-} in
+	"") ;;
+	--dry) dry=1 ;;
+	*) echo "usage: $0 [--dry]"; exit 2 ;;
+esac
+[ -x "$PYTHON" ] || { echo "Python not found: set PYTHON=/path/to/python3 (python.org 3.13)"; exit 2; }
+[ -x "$VENV/bin/python" ] || "$PYTHON" -m venv "$VENV"
+"$VENV/bin/pip" install --quiet --disable-pip-version-check --only-binary=:all: -r "$R/requirements-build.txt"
+
+W=$(mktemp -d "${TMPDIR:-/tmp}/bw-release.XXXXXX") && W=$(cd "$W" && pwd -P)
+mounted=
+cleanup() {
+	[ -z "$mounted" ] || hdiutil detach -quiet "$W/mnt"
+	rm -rf "$W"
+}
+trap cleanup EXIT
+
+# ─── Build ───────────────────────────────────────────────────────────────
+
+mkdir -p "$W/src" "$W/home" "$W/stage" "$W/mnt"
+commit=$(git -C "$R" rev-parse --short HEAD)
+echo "Building $commit"
+git -C "$R" archive HEAD | tar -x -C "$W/src"
+env -u PYTHONPATH HOME="$W/home" "$VENV/bin/pyinstaller" --noconfirm --log-level WARN \
+	--distpath "$W/dist" --workpath "$W/work" "$W/src/tools/BANDWIDTH.spec"
+app="$W/stage/BANDWIDTH.app"
+mv "$W/dist/BANDWIDTH.app" "$app"
+
+# ─── Sign, check, notarize, package ──────────────────────────────────────
+
+notarize() { # <file to send>
+	local id status
+	xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait --output-format json >"$W/notary.json" || true
+	id=$(plutil -extract id raw -o - "$W/notary.json") && status=$(plutil -extract status raw -o - "$W/notary.json") \
+		|| { cat "$W/notary.json"; exit 1; }
+	echo "Notarization of ${1##*/}: $status, submission $id"
+	[ "$status" = Accepted ] || { xcrun notarytool log "$id" --keychain-profile "$PROFILE"; exit 1; }
+}
+
+sign=(--force --options runtime --timestamp --sign "$IDENTITY")
+find "$app/Contents/Frameworks" -type f \( -name '*.so' -o -name '*.dylib' \) -exec codesign "${sign[@]}" {} +  # Inner code first
+codesign "${sign[@]}" "$app/Contents/Frameworks/Python.framework"
+codesign "${sign[@]}" --entitlements "$W/src/tools/entitlements.plist" "$app"
+codesign --verify --deep --strict "$app"
+
+# Nothing is sent to Apple unless the signed app passes: contents, notices, sound, font, save
+env HOME="$W/home" "$VENV/bin/python" -B "$W/src/tools/check_app.py" "$app"
+
+# The app gets its own ticket, so that once copied out of the DMG it opens without internet
+if [ -z "$dry" ]; then
+	ditto -c -k --keepParent "$app" "$W/BANDWIDTH.zip"
+	notarize "$W/BANDWIDTH.zip"
+	xcrun stapler staple -q "$app"
+fi
+
+cp -R "$W/src/LICENSE.md" "$W/src/LICENSE-EXCEPTION.md" "$W/src/THIRD-PARTY-NOTICES.txt" "$W/src/licenses" "$W/stage/"
+cat >"$W/stage/LEEME.txt" <<'EOF'
+BAND//WIDTH (macOS 14 o más nuevo, Apple Silicon)
+
+1. Arrastra BANDWIDTH a Aplicaciones y ábrelo desde ahí.
+2. F cambia a pantalla completa, H muestra la ayuda, ESC pausa.
+3. Tu partida se guarda en el archivo bandwidth_save.json de tu carpeta de usuario.
+   Si ya jugabas antes, aquí continúa.
+
+Copyright 2026 Mesquite Tech S.A. de C.V. (Rigel Open Labs)
+Gratis para uso no comercial: LICENSE.md
+Permiso adicional para las bibliotecas LGPL: LICENSE-EXCEPTION.md
+Avisos de terceros: THIRD-PARTY-NOTICES.txt y la carpeta licenses
+
+USAR TU PROPIA VERSIÓN DE UNA BIBLIOTECA LGPL (solo para uso propio)
+1. Sustituye el archivo dentro de BANDWIDTH.app, con el mismo nombre:
+     Contents/Frameworks/pygame/__dot__dylibs/   (bibliotecas .dylib)
+     Contents/Frameworks/pygame/                 (módulos .so de pygame)
+     Contents/Resources/pygame/                  (módulos .py de pygame)
+2. Vuelve a firmar la app en tu Mac, desde Terminal:
+     codesign --force --deep --sign - /Applications/BANDWIDTH.app
+EOF
+ln -s /Applications "$W/stage/Applications"
+
+dmg="$W/BANDWIDTH-macos${dry:+-dry}.dmg"
+hdiutil create -quiet -volname "BANDWIDTH" -srcfolder "$W/stage" -format UDZO "$dmg"
+codesign --timestamp --sign "$IDENTITY" "$dmg"
+if [ -z "$dry" ]; then
+	notarize "$dmg"
+	xcrun stapler staple -q "$dmg"
+fi
+
+# ─── Verify what is shipped: the app inside the DMG ──────────────────────
+
+hdiutil attach -quiet -nobrowse -readonly -mountpoint "$W/mnt" "$dmg"
+mounted=1
+shipped="$W/mnt/BANDWIDTH.app"
+codesign --verify --deep --strict --verbose=2 "$shipped"
+codesign --verify --strict --verbose=2 "$dmg"
+lipo "$shipped/Contents/MacOS/BANDWIDTH" -verify_arch arm64
+if [ -z "$dry" ]; then
+	spctl -a -vv "$shipped"
+	spctl -a -t open --context context:primary-signature -vv "$dmg"
+	xcrun stapler validate "$shipped"
+	xcrun stapler validate "$dmg"
+fi
+hdiutil detach -quiet "$W/mnt"
+mounted=
+
+mkdir -p "$R/build/final"
+out="$R/build/final/${dmg##*/}"
+mv -f "$dmg" "$out"
+echo "$out ($commit, $(stat -f %z "$out") bytes)"
+shasum -a 256 "$out"
