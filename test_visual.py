@@ -3,7 +3,7 @@
 
 Complementa a test_bandwidth.py, que casi no dibuja.
 """
-import os, random, sys, tempfile
+import ast, os, random, sys, tempfile
 os.environ["HOME"] = os.environ["USERPROFILE"] = tempfile.mkdtemp(prefix="bw-visual-")
 os.environ.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PYGAME_HIDE_SUPPORT_PROMPT="1")
 sys.dont_write_bytecode = True
@@ -162,6 +162,33 @@ def run(level, cls, frames=100):
     return g, worst
 
 
+def check_font():
+    """Todo el texto sale de la fuente del repo (la de pygame es GPL) y ninguna letra falta en ella."""
+    with open(B.__file__, encoding="utf-8") as f:
+        source = f.read()
+    assert "Font(None" not in source and "SysFont" not in source, "usar get_font()"
+    assert os.path.isabs(B.FONT_FILE) and os.path.isfile(os.path.join(os.path.dirname(B.FONT_FILE), "OFL.txt"))
+    pygame.font.init()
+    chars = {c for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str) for c in n.value}
+    chars = sorted(c for c in chars if c.isprintable())
+    look = lambda c: pygame.image.tobytes(pygame.font.Font(B.FONT_FILE, 28).render(c, True, B.WHITE), "RGBA")
+    blank = look("\ue000")                                                  # el cuadro que sale cuando falta una letra
+    missing = [c for c in chars if look(c) == blank]
+    assert "ñ" in chars and not missing, f"sin dibujo en la fuente: {missing}"
+    assert look("漢") == blank, "la prueba de arriba ya no detecta letras faltantes"
+    plain, accent = (B.get_font(28).render(s, True, B.WHITE) for s in ("SI", "SÍ"))
+    assert plain.rise == 0 < accent.rise == accent.get_height() - plain.get_height()
+    keep, B.FONT_FILE = B.FONT_FILE, B.FONT_FILE + ".no"
+    try:
+        B.GameFont(28)
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("sin el archivo debe tronar, no usar otra fuente")
+    finally:
+        B.FONT_FILE = keep
+
+
 def check_loading():
     """La ciudad se hornea en pasos y cualquier avance se puede dibujar."""
     B.CityArt.cache, B.CityArt.active = {}, None
@@ -237,6 +264,8 @@ def check_swap_warning():
 
 
 if __name__ == "__main__":
+    check_font()
+    print("OK una sola fuente, con todas las letras")
     check_neighbors()
     check_swap_warning()
     print("OK vecinos con piso y aviso de controles invertidos")

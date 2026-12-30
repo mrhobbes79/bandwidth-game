@@ -2,7 +2,7 @@
 
 **A lateral platformer runner about WISP telecom technicians doing parkour on real infrastructure across Latin American and American cities.**
 
-Built entirely in Python + Pygame with procedural art and audio — zero external assets.
+Built entirely in Python + Pygame with procedural art and audio. The only external asset is the font.
 
 ## Requirements
 
@@ -16,6 +16,8 @@ Built entirely in Python + Pygame with procedural art and audio — zero externa
 pip install pygame numpy
 python bandwidth_game.py
 ```
+
+Keep the `assets/` folder next to `bandwidth_game.py`: the game loads its font from there and does not start without it.
 
 ## Controls
 
@@ -69,12 +71,15 @@ How the look is built: [docs/visual-upgrade.md](docs/visual-upgrade.md).
 
 ```bash
 python test_bandwidth.py   # level reachability, physics, timers, saves, final boss
-python test_visual.py      # every screen and city draws, platform edges stay readable
+python test_visual.py      # font, every screen and city draws, platform edges stay readable
 ```
 
 ## Credits
 
 © 2026 BAND//WIDTH | Para WISPA, WISPMX & ABRINT
+
+Font: [Outfit](https://github.com/Outfitio/Outfit-Fonts) Bold, copyright 2021 The Outfit Project Authors, under the
+[SIL Open Font License 1.1](assets/fonts/OFL.txt).
 
 ## License
 

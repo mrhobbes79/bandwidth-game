@@ -4,22 +4,63 @@ import pygame
 import numpy as np
 import math
 import random
+import re
 import json
 import os
 import sys
 import time
 from dataclasses import dataclass, field
 from enum import Enum, auto
+from functools import lru_cache
 from typing import List, Dict, Optional, Tuple
 
-# Cache de fuentes y superficies SRCALPHA para evitar reasignaciones en draw loops.
-_FONT_CACHE: Dict[int, "pygame.font.Font"] = {}
-def get_font(size: int) -> "pygame.font.Font":
+# Outfit Bold (SIL OFL 1.1): va junto al juego, desde el código o dentro del paquete (_MEIPASS).
+FONT_FILE = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))),
+                         "assets", "fonts", "Outfit-Bold.ttf")
+
+class Text(pygame.Surface):
+    rise = 0                                # lo que un acento de mayúscula sobresale por arriba de la caja
+
+class GameFont(pygame.font.Font):
+    """Outfit en la caja de la fuente que traía pygame: los tamaños y las posiciones del juego se miden con ella.
+
+    La mayúscula queda centrada a 0.30 del tamaño y la caja mide 0.687; solo crece si un acento o una cola no cabe.
+    Los dígitos ocupan todos el mismo ancho, para que los contadores no bailen, y el espacio es el de antes: el de
+    Outfit junta las palabras a tamaño de HUD. Sin el archivo truena: no hay fuente de reserva.
+    """
+    def __init__(self, size):
+        super().__init__(FONT_FILE, max(1, round(size * 0.72)))
+        self.base, self.box_h = round(size * 0.554), round(size * 0.687)
+        self.widths = dict.fromkeys("0123456789", round(size * 0.45)) | {" ": round(size * 0.19)}
+
+    @lru_cache(maxsize=64)                  # más que los textos de cualquier pantalla; no se dibuja sobre el resultado
+    def render(self, text, antialias, color):
+        glyphs = self.metrics(text)
+        base = max([self.base] + [m[3] for m in glyphs])
+        height = base + max([self.box_h - self.base] + [-m[2] for m in glyphs])
+        parts, x = [], 0
+        for part in filter(None, re.split(r"([0-9 ])", text)):
+            img = super().render(part, antialias, color)
+            back = min(0, self.metrics(part)[0][0])                         # la j arranca antes de su origen
+            w = self.widths.get(part, img.get_width() + back)
+            parts.append((img, (x + back + (w - img.get_width() - back) // 2, base - self.get_ascent())))
+            x += w
+        out = Text((x, height), pygame.SRCALPHA)
+        out.blits(parts)
+        out.rise = base - self.base
+        return out
+
+# Una fuente por tamaño, compartida por todas las pantallas.
+_FONT_CACHE: Dict[int, GameFont] = {}
+def get_font(size: int) -> GameFont:
     f = _FONT_CACHE.get(size)
     if f is None:
-        f = pygame.font.Font(None, size)
-        _FONT_CACHE[size] = f
+        f = _FONT_CACHE[size] = GameFont(size)
     return f
+
+def put(surface, txt, pos):
+    """Copia un texto por su caja: con o sin acentos, todos quedan sobre el mismo renglón."""
+    return surface.blit(txt, (pos[0], pos[1] - txt.rise))
 
 def fit_text(text, size, color, max_w):
     """Render text, shrinking the font until it fits in max_w."""
@@ -3366,7 +3407,7 @@ class SpeechBubble:
         if not self.visible:
             return
         if self.font is None:
-            self.font = pygame.font.Font(None, 20)
+            self.font = get_font(20)
         sx, sy = camera.world_to_screen(self.speaker_x, self.speaker_y)
         text_surface = self.font.render(self.text, True, WHITE)
         tw = text_surface.get_width()
@@ -4923,9 +4964,9 @@ class HUD:
 
     def _init_fonts(self):
         if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 36)
-            self.font_medium = pygame.font.Font(None, 28)
-            self.font_small = pygame.font.Font(None, 22)
+            self.font_large = get_font(36)
+            self.font_medium = get_font(28)
+            self.font_small = get_font(22)
 
     def update(self, dt, actual_score):
         self.low_time_flash += dt * 4
@@ -4960,7 +5001,7 @@ class HUD:
     def _draw_score(self, surface):
         self._init_fonts()
         txt = self.font_medium.render(f"{t('score')}: {self.displayed_score}", True, self.TEXT)
-        surface.blit(txt, (WIDTH - txt.get_width() - 90, 36))
+        put(surface, txt, (WIDTH - txt.get_width() - 90, 36))
 
     def _draw_time(self, surface, time_remaining):
         self._init_fonts()
@@ -4973,7 +5014,7 @@ class HUD:
         else:
             color = self.TEXT
         txt = self.font_medium.render(f"{t('time_label')}: {time_str}", True, color)
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 10))
+        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 10))
 
     def _draw_lives(self, surface, lives):
         for i in range(lives):
@@ -4998,7 +5039,7 @@ class HUD:
     def _draw_city_level(self, surface, city_name, level_num):
         self._init_fonts()
         txt = self.font_small.render(f"{city_name} - {level_num}", True, self.TEXT)
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 38))
+        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 38))
 
     def _draw_special_cooldown(self, surface, cooldown, max_cooldown):
         cx, cy = WIDTH - 46, self.STRIP_H // 2
@@ -5091,7 +5132,7 @@ class HUD:
     def _draw_combo(self, surface, combo_count):
         self._init_fonts()
         txt = self.font_medium.render(f"x{combo_count} {t('combo')}", True, (255, 220, 80))
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 64))
+        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 64))
 
 
 # ---- kit de pantallas: el mismo lenguaje del juego (tinta, filo claro, bruma) -------
@@ -5104,19 +5145,20 @@ MUTED = (186, 190, 210)
 def write(surface, text, size, color, x, y, align=0.0, max_w=WIDTH):
     """Texto con el borde superior en y; align 0 izquierda, 0.5 centro, 1 derecha."""
     txt = fit_text(text, size, color, max_w)
-    return surface.blit(txt, (x - int(txt.get_width() * align), y))
+    return put(surface, txt, (x - int(txt.get_width() * align), y))
 
 
 def headline(surface, text, size, color, x, y, align=0.0, max_w=WIDTH):
     """Rótulo grande con contorno de tinta, como los sprites."""
     def make():
-        big = pygame.font.Font(None, size * SS).render(text, True, color)
+        big = get_font(size * SS).render(text, True, color)
         k = min(1.0, max_w * SS / big.get_width())
+        rise = round(big.rise * k / SS)
         big = pygame.transform.smoothscale(big, (int(big.get_width() * k), int(big.get_height() * k)))
         return ink_sprite(lambda s: s.blit(big, (5 * SS, 5 * SS)), big.get_width() // SS + 10, big.get_height() // SS + 10,
-                          weight=3, halo=False)
-    spr = _cached(("headline", text, size, color, max_w), make)
-    return surface.blit(spr, (x - int(spr.get_width() * align), y))
+                          weight=3, halo=False), rise
+    spr, rise = _cached(("headline", text, size, color, max_w), make)
+    return surface.blit(spr, (x - int(spr.get_width() * align), y - rise))
 
 
 def plate(surface, rect, lip=(112, 116, 146), alpha=230):
@@ -5485,8 +5527,8 @@ class CutsceneManager:
         if not self.active or self.current_panel >= len(self.panels):
             return
         if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 40)
-            self.font_medium = pygame.font.Font(None, 28)
+            self.font_large = get_font(40)
+            self.font_medium = get_font(28)
         city = CITY_DATA.get(self.city_idx, CITY_DATA[0])
         backdrop(surface, 40, self.city_idx)
         speaker, text = self.panels[self.current_panel]
@@ -5501,7 +5543,7 @@ class CutsceneManager:
         spr = hero(who, 3)                                                  # de medio cuerpo, asomado sobre la placa
         surface.blit(spr, (portrait_x + portrait_size // 2 - 120, panel_y + panel_h - 212), (0, 0, 240, 210))
         name_text = self.font_large.render(speaker, True, AMBER)
-        surface.blit(name_text, (portrait_x + portrait_size + 15, panel_y + 18))
+        put(surface, name_text, (portrait_x + portrait_size + 15, panel_y + 18))
         visible_text = text[:self.char_index]
         words = visible_text.split(' ')
         line = ""
@@ -5521,7 +5563,7 @@ class CutsceneManager:
         text_y = panel_y + 55
         for li, ln in enumerate(lines):
             ln_surf = self.font_medium.render(ln, True, WHITE)
-            surface.blit(ln_surf, (text_x, text_y + li * 28))
+            put(surface, ln_surf, (text_x, text_y + li * 28))
         if not self.text_complete:
             cursor_x = text_x
             if lines:
@@ -5743,7 +5785,7 @@ class BootScreen:
         if self.done:
             return
         if self.font is None:
-            self.font = pygame.font.Font(None, 28)
+            self.font = get_font(28)
         if self.line_pause > 0:
             self.line_pause -= dt
             return
@@ -5770,22 +5812,22 @@ class BootScreen:
     def draw(self, surface):
         surface.fill(BLACK)
         if self.font is None:
-            self.font = pygame.font.Font(None, 28)
+            self.font = get_font(28)
         y = 80
         green = (0, 220, 80)
         for i, line_text in enumerate(self.lines_shown):
             txt_surf = self.font.render(f"> {line_text}", True, green)
-            surface.blit(txt_surf, (60, y + i * 32))
+            put(surface, txt_surf, (60, y + i * 32))
         if self.current_line < len(self.BOOT_LINES[current_language]):
             partial = self.BOOT_LINES[current_language][self.current_line][:self.char_index]
             txt_surf = self.font.render(f"> {partial}", True, green)
             line_y = y + len(self.lines_shown) * 32
-            surface.blit(txt_surf, (60, line_y))
+            put(surface, txt_surf, (60, line_y))
             if int(self.cursor_blink * 3) % 2 == 0:
                 cx = 60 + txt_surf.get_width() + 2
                 pygame.draw.rect(surface, green, (cx, line_y, 10, 22))
         skip = get_font(28).render(t("boot_skip"), True, WHITE)
-        surface.blit(skip, (WIDTH - skip.get_width() - 30, HEIGHT - 45))
+        put(surface, skip, (WIDTH - skip.get_width() - 30, HEIGHT - 45))
 
 
 class LanguageSelectScreen:
@@ -6350,7 +6392,7 @@ class CreditsScreen:
             "--- ART ---",
             "All graphics rendered with",
             "pygame.draw primitives",
-            "Zero external assets!",
+            "Font: Outfit (SIL OFL 1.1)",
             "",
             "",
             "For everyone who connects",
@@ -6394,7 +6436,7 @@ class CreditsScreen:
             "--- ARTE ---",
             "Todos los gráficos se dibujan con",
             "primitivas de pygame.draw",
-            "¡Sin recursos externos!",
+            "Fuente: Outfit (SIL OFL 1.1)",
             "",
             "",
             "Para todos los que conectan",
@@ -6438,7 +6480,7 @@ class CreditsScreen:
             "--- ARTE ---",
             "Todos os gráficos são desenhados com",
             "primitivas do pygame.draw",
-            "Sem recursos externos!",
+            "Fonte: Outfit (SIL OFL 1.1)",
             "",
             "",
             "Para todos os que conectam",
@@ -6480,8 +6522,8 @@ class CreditsScreen:
     def draw(self, surface):
         backdrop(surface, 176)
         if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 40)
-            self.font_medium = pygame.font.Font(None, 30)
+            self.font_large = get_font(40)
+            self.font_medium = get_font(30)
         for i, line in enumerate(self.CREDITS_LINES[current_language]):
             ly = HEIGHT + i * 40 - int(self.scroll_y)
             if ly < -40 or ly > HEIGHT - 170:  # abajo bailan los personajes
@@ -6499,7 +6541,7 @@ class CreditsScreen:
                 color = WHITE
                 font = self.font_medium
             txt = font.render(line, True, color)
-            surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, ly))
+            put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, ly))
         surface.blit(beam(640, 40), (WIDTH // 2 - 320, HEIGHT - 44))
         for i, cls in enumerate((Rico, Vero, DonAurelio, MorXel)):          # la cuadrilla corre sobre la viga
             bounce = 0 if Motion.reduced else abs(math.sin(self.char_dance_phase + i * 0.8)) * 10
@@ -6527,9 +6569,9 @@ class HelpScreen:
 
     def draw(self, surface):
         if self.font_title is None:
-            self.font_title = pygame.font.Font(None, 52)
-            self.font_heading = pygame.font.Font(None, 36)
-            self.font_body = pygame.font.Font(None, 28)
+            self.font_title = get_font(52)
+            self.font_heading = get_font(36)
+            self.font_body = get_font(28)
 
         # Panel background: pantalla completa, sin restos del HUD
         panel_x, panel_y, panel_w, panel_h = 0, 0, WIDTH, HEIGHT
@@ -6537,7 +6579,7 @@ class HelpScreen:
 
         # Title
         title_surf = self.font_title.render(t("help_title"), True, CREAM)
-        surface.blit(title_surf, (WIDTH // 2 - title_surf.get_width() // 2, panel_y + 15))
+        put(surface, title_surf, (WIDTH // 2 - title_surf.get_width() // 2, panel_y + 15))
 
         # Decorative line under title
         line_y = panel_y + 60
@@ -6546,7 +6588,7 @@ class HelpScreen:
         # Controls section
         y = top = line_y + 15
         controls_label = self.font_heading.render(t("controls"), True, AMBER)
-        surface.blit(controls_label, (panel_x + 40, y))
+        put(surface, controls_label, (panel_x + 40, y))
         y += 40
 
         control_keys = [
@@ -6559,17 +6601,17 @@ class HelpScreen:
             if len(parts) == 2:
                 key_surf = self.font_body.render(parts[0], True, AMBER)
                 desc_surf = self.font_body.render(f" - {parts[1]}", True, WHITE)
-                surface.blit(key_surf, (panel_x + 60, y))
-                surface.blit(desc_surf, (panel_x + 60 + key_surf.get_width(), y))
+                put(surface, key_surf, (panel_x + 60, y))
+                put(surface, desc_surf, (panel_x + 60 + key_surf.get_width(), y))
             else:
                 txt_surf = self.font_body.render(txt, True, WHITE)
-                surface.blit(txt_surf, (panel_x + 60, y))
+                put(surface, txt_surf, (panel_x + 60, y))
             y += 28
 
         # How to Play section
         y += 15
         howto_label = self.font_heading.render(t("help_howto_title"), True, AMBER)
-        surface.blit(howto_label, (panel_x + 40, y))
+        put(surface, howto_label, (panel_x + 40, y))
         y += 40
 
         howto_keys = ["help_howto_1", "help_howto_2", "help_howto_3", "help_howto_4", "help_howto_5"]
@@ -6582,7 +6624,7 @@ class HelpScreen:
         y = top
         col_x = panel_x + 720
         score_label = self.font_heading.render(t("scoring"), True, AMBER)
-        surface.blit(score_label, (col_x, y))
+        put(surface, score_label, (col_x, y))
         y += 40
 
         scoring_info = [
@@ -6595,8 +6637,8 @@ class HelpScreen:
         for label, pts in scoring_info:
             lbl_surf = self.font_body.render(label, True, HUD.TEXT)
             pts_surf = self.font_body.render(pts, True, SIGNAL_GOOD)
-            surface.blit(lbl_surf, (col_x, y))
-            surface.blit(pts_surf, (panel_x + panel_w - 50 - pts_surf.get_width(), y))
+            put(surface, lbl_surf, (col_x, y))
+            put(surface, pts_surf, (panel_x + panel_w - 50 - pts_surf.get_width(), y))
             y += 28
 
         # Lo que se encuentra en el nivel, con su propio dibujo
