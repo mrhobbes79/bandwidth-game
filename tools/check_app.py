@@ -5,7 +5,7 @@ Static: what is inside (no GPL font, every binary named in the notices, no perso
 Run: the shipped executable, on a copy, from a path with spaces, with a throwaway HOME. The audio engine
 swallows its own errors, so a broken bundle would be silently mute. The probe is appended to the COPY's
 pygame/__init__.py (pygame ships as .py files); nothing of it is in the app that is distributed.
-Video is off unless --window is given.
+Video is off unless --window is given. Run it before notarizing, never on a notarized app.
 """
 import hashlib
 import json
@@ -199,6 +199,10 @@ def check_static(app, exe):
 
 
 def check_run(app, window):
+    # The probe edits a copy. macOS refuses an edited copy of a notarized app and tells whoever is at the
+    # screen that it is damaged, so this check only runs before notarization.
+    verdict = subprocess.run(["spctl", "-a", "-vv", app], capture_output=True, text=True).stderr
+    assert "source=Notarized" not in verdict, "notarized app: not launching an edited copy of it"
     with tempfile.TemporaryDirectory(prefix="bw-check-") as tmp:
         tmp = os.path.realpath(tmp)
         copy, home, out = f"{tmp}/copy with spaces/BANDWIDTH.app", f"{tmp}/home", f"{tmp}/probe.json"
