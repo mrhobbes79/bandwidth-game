@@ -355,7 +355,8 @@ def check_run(app, window):
         with open(f"{home}/bandwidth_save.json") as f:
             assert json.load(f) == OLD_SAVE, "the stand changed the player's save"
         assert f"{home}/bandwidth_save.json" not in stand["opened"], "the stand opened the player's save"
-        assert stand["written"] == [f"{home}/bandwidth_booth.json.tmp"], stand["written"]
+        written = [p for p in stand["written"] if p != os.devnull]      # pygame's macosx.py runs uname at start
+        assert written == [f"{home}/bandwidth_booth.json.tmp"], stand["written"]
         assert sorted(os.listdir(home)) == ["bandwidth_booth.json", "bandwidth_save.json"], os.listdir(home)
         print("OK --booth: attract, one turn, initials on today's board, staff closes it; only bandwidth_booth.json written")
         assert sorted(files(copy)) == before, "the app wrote inside its own bundle: that breaks its signature"
