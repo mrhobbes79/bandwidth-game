@@ -4,22 +4,80 @@ import pygame
 import numpy as np
 import math
 import random
+import re
 import json
 import os
 import sys
 import time
 from dataclasses import dataclass, field
 from enum import Enum, auto
+from functools import lru_cache
 from typing import List, Dict, Optional, Tuple
 
-# Cache de fuentes y superficies SRCALPHA para evitar reasignaciones en draw loops.
-_FONT_CACHE: Dict[int, "pygame.font.Font"] = {}
-def get_font(size: int) -> "pygame.font.Font":
+# Outfit Bold (SIL OFL 1.1): va junto al juego, desde el código o dentro del paquete (_MEIPASS).
+FONT_FILE = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))),
+                         "assets", "fonts", "Outfit-Bold.ttf")
+
+class Text(pygame.Surface):
+    rise = 0                                # lo que un acento de mayúscula sobresale por arriba de la caja
+
+class GameFont(pygame.font.Font):
+    """Outfit en la caja de la fuente que traía pygame: los tamaños y las posiciones del juego se miden con ella.
+
+    La mayúscula queda centrada a 0.30 del tamaño y la caja mide 0.687; solo crece si un acento o una cola no cabe.
+    Los dígitos ocupan todos el mismo ancho, para que los contadores no bailen, y el espacio es el de antes: el de
+    Outfit junta las palabras a tamaño de HUD. Sin el archivo truena: no hay fuente de reserva.
+    """
+    def __init__(self, size):
+        super().__init__(FONT_FILE, max(1, round(size * 0.72)))
+        self.base, self.box_h = round(size * 0.554), round(size * 0.687)
+        self.widths = dict.fromkeys("0123456789", round(size * 0.45)) | {" ": round(size * 0.19)}
+
+    @lru_cache(maxsize=64)                  # más que los textos de cualquier pantalla; no se dibuja sobre el resultado
+    def render(self, text, antialias, color):
+        glyphs = self.metrics(text)
+        base = max([self.base] + [m[3] for m in glyphs])
+        height = base + max([self.box_h - self.base] + [-m[2] for m in glyphs])
+        parts, x = [], 0
+        for part in filter(None, re.split(r"([0-9 ])", text)):
+            img = super().render(part, antialias, color)
+            back = min(0, self.metrics(part)[0][0])                         # la j arranca antes de su origen
+            w = self.widths.get(part, img.get_width() + back)
+            parts.append((img, (x + back + (w - img.get_width() - back) // 2, base - self.get_ascent())))
+            x += w
+        out = Text((x, height), pygame.SRCALPHA)
+        out.blits(parts)
+        out.rise = base - self.base
+        return out
+
+# Una fuente por tamaño, compartida por todas las pantallas.
+_FONT_CACHE: Dict[int, GameFont] = {}
+def get_font(size: int) -> GameFont:
     f = _FONT_CACHE.get(size)
     if f is None:
-        f = pygame.font.Font(None, size)
-        _FONT_CACHE[size] = f
+        f = _FONT_CACHE[size] = GameFont(size)
     return f
+
+def put(surface, txt, pos):
+    """Copia un texto por su caja: con o sin acentos, todos quedan sobre el mismo renglón."""
+    return surface.blit(txt, (pos[0], pos[1] - txt.rise))
+
+def fit_text(text, size, color, max_w):
+    """Render text, shrinking the font until it fits in max_w."""
+    surf = get_font(size).render(text, True, color)
+    while surf.get_width() > max_w and size > 12:
+        size -= 1
+        surf = get_font(size).render(text, True, color)
+    return surf
+
+def draw_hint(surface, text, center_y):
+    """Centered hint on a dark backing, readable over any background."""
+    txt = get_font(30).render(text, True, HUD.TEXT)
+    box = txt.get_rect(center=(WIDTH // 2, center_y)).inflate(28, 16)
+    back = pygame.Surface(box.size, pygame.SRCALPHA)
+    back.fill((0x1A, 0x1A, 0x2E, 204))
+    surface.blit(back, box)
+    surface.blit(txt, (box.x + 14, box.y + 8))
 
 # ============================================================
 # SECTION 2: CONSTANTS, COLORS, PHYSICS
@@ -51,18 +109,14 @@ SIGNAL_GOOD = (0, 255, 120)
 SIGNAL_BAD = (255, 50, 50)
 DIALOG_BG = (20, 20, 35)
 DIALOG_BORDER = (0, 220, 180)
-UI_PRIMARY = (0, 150, 220)
 UI_ACCENT = (180, 0, 255)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
-GRAY = (128, 128, 128)
-DARK_GRAY = (64, 64, 64)
 RED = (255, 0, 0)
 GREEN = (0, 255, 0)
 BLUE = (0, 0, 255)
 YELLOW = (255, 255, 0)
 ORANGE = (255, 165, 0)
-CYAN = (0, 255, 255)
 MAGENTA = (255, 0, 255)
 
 # Scoring
@@ -130,6 +184,64 @@ class BubbleType(Enum):
 STRINGS = {
     "EN": {
         "title": "BAND//WIDTH",
+        "save_failed": "Your progress could NOT be saved. Check disk space and permissions.",
+        "boot_skip": "ENTER: skip",
+        "menu_help": "H: Help",
+        "map_hint": "ARROWS: choose   ENTER: play   ESC: back",
+        "char_hint": "ARROWS: choose   ENTER: select   ESC: back",
+        "subtitle": "A WISP Telecom Platformer",
+        "levels_range": "Levels",
+        "rival": "Rival",
+        "hazard": "Hazard",
+        "hz_heat": "Heat",
+        "hz_smog": "Smog",
+        "hz_drones": "Drones",
+        "hz_vertical": "Heights",
+        "hz_skyscrapers": "Skyscrapers",
+        "hz_altitude": "Altitude",
+        "hz_wind": "Wind",
+        "hz_hurricane": "Hurricane",
+        "hz_all": "Everything",
+        "installs": "Installs",
+        "time_bonus": "Time bonus",
+        "no_damage_bonus": "No-damage bonus",
+        "next_level": "Press ENTER for next level",
+        "scoring": "SCORING",
+        "sc_excellent": "Excellent install",
+        "sc_good": "Good install",
+        "sc_competitor": "Beat competitor",
+        "sc_jammer": "Jammer destroyed",
+        "options_hint": "LEFT/RIGHT to adjust  |  ENTER to select",
+        "boss_name": "THE LORD OF SPECTRUM",
+        "exit": "EXIT",
+        "swapped": "CONTROLS REVERSED",
+        "boss_hint_1": "Stomp him! Dodge the fines",
+        "boss_hint_2": "Armored trucks: dodge them, never stomp",
+        "boss_hint_3": "Interference! He is reversing your controls",
+        "boss_hint_4": "Install the 5 antennas with E",
+        "hp_cable": "Fiber cable: grab it with E and swing",
+        "hp_pole": "Pole: grab it with E, climb up or down",
+        "hp_antenna": "Antenna: press E and lock the signal",
+        "hp_jammer": "Jammer: stomp it 3 times",
+        "hp_truck": "Rival truck: roof +400, sides hurt",
+        "hp_exit": "Exit: opens once every antenna is up",
+        "hp_title": "ON THE ROOFTOPS",
+        "phase": "Phase",
+        "antennas": "Antennas",
+        "desc_rico": "Cable Whip: pulls him to poles",
+        "desc_vero": "Scan: freezes jammers",
+        "desc_aurelio": "Ghost relay antenna",
+        "desc_morxel": "Reboot: shuts obstacles down",
+        "unlock_rico": "Available from start",
+        "unlock_vero": "Complete Mexico City (level 6)",
+        "unlock_aurelio": "Complete São Paulo (level 15)",
+        "unlock_morxel": "Beat the final boss (level 30)",
+        "code_wispa": "+25% speed!",
+        "code_michelada": "perfect signal!",
+        "code_cambalache": "Don Aurelio is here to help!",
+        "aurelio_tip": "Lost, kid? Take a breather. Install every antenna, then head for the exit.",
+        "confirm_new": "Starting over erases your progress. ENTER: confirm  |  other key: cancel",
+        "save_damaged": "Your save file was damaged. It was set aside as a .bak copy.",
         "start": "NEW GAME",
         "continue_game": "CONTINUE",
         "select_char": "SELECT CHARACTER",
@@ -206,6 +318,9 @@ STRINGS = {
         "opt_language": "Language",
         "opt_fullscreen": "Fullscreen",
         "opt_screenshake": "Screen Shake",
+        "opt_effects": "Visual Effects",
+        "opt_full": "FULL",
+        "opt_reduced": "REDUCED",
         "opt_on": "ON",
         "opt_off": "OFF",
         "opt_back": "Back to Menu",
@@ -213,6 +328,64 @@ STRINGS = {
     },
     "ES": {
         "title": "BAND//WIDTH",
+        "save_failed": "NO se pudo guardar tu progreso. Revisa el espacio en disco y los permisos.",
+        "boot_skip": "ENTER: saltar",
+        "menu_help": "H: Ayuda",
+        "map_hint": "FLECHAS: elegir   ENTER: jugar   ESC: volver",
+        "char_hint": "FLECHAS: elegir   ENTER: aceptar   ESC: volver",
+        "subtitle": "Un juego de plataformas WISP",
+        "levels_range": "Niveles",
+        "rival": "Rival",
+        "hazard": "Peligro",
+        "hz_heat": "Calor",
+        "hz_smog": "Smog",
+        "hz_drones": "Drones",
+        "hz_vertical": "Alturas",
+        "hz_skyscrapers": "Rascacielos",
+        "hz_altitude": "Altitud",
+        "hz_wind": "Viento",
+        "hz_hurricane": "Huracán",
+        "hz_all": "Todo",
+        "installs": "Instalaciones",
+        "time_bonus": "Bono de tiempo",
+        "no_damage_bonus": "Bono sin daño",
+        "next_level": "Presiona ENTER para el siguiente nivel",
+        "scoring": "PUNTOS",
+        "sc_excellent": "Instalación excelente",
+        "sc_good": "Instalación buena",
+        "sc_competitor": "Vencer al competidor",
+        "sc_jammer": "Jammer destruido",
+        "options_hint": "IZQ/DER para ajustar  |  ENTER para elegir",
+        "boss_name": "EL SEÑOR DEL ESPECTRO",
+        "exit": "SALIDA",
+        "swapped": "CONTROLES INVERTIDOS",
+        "boss_hint_1": "¡Písalo! Esquiva las multas",
+        "boss_hint_2": "Camiones blindados: esquívalos, no se pisan",
+        "boss_hint_3": "¡Interferencia! Te invierte los controles",
+        "boss_hint_4": "Instala las 5 antenas con E",
+        "hp_cable": "Cable de fibra: agárralo con E y colúmpiate",
+        "hp_pole": "Poste: agárralo con E y sube o baja",
+        "hp_antenna": "Antena: presiona E y fija la señal",
+        "hp_jammer": "Jammer: písalo 3 veces",
+        "hp_truck": "Camión rival: techo +400, los lados dañan",
+        "hp_exit": "Salida: abre al instalar todas las antenas",
+        "hp_title": "EN LAS AZOTEAS",
+        "phase": "Fase",
+        "antennas": "Antenas",
+        "desc_rico": "Látigo: lo jala a los postes",
+        "desc_vero": "Escaneo: congela jammers",
+        "desc_aurelio": "Antena fantasma de relevo",
+        "desc_morxel": "Reinicio: apaga obstáculos",
+        "unlock_rico": "Disponible desde el inicio",
+        "unlock_vero": "Completa CDMX (nivel 6)",
+        "unlock_aurelio": "Completa São Paulo (nivel 15)",
+        "unlock_morxel": "Vence al jefe final (nivel 30)",
+        "code_wispa": "¡+25% de velocidad!",
+        "code_michelada": "¡señal perfecta!",
+        "code_cambalache": "¡Don Aurelio viene a ayudar!",
+        "aurelio_tip": "¿Perdido, muchacho? Toma aire. Instala todas las antenas y luego busca la salida.",
+        "confirm_new": "Empezar de nuevo borra tu progreso. ENTER: confirmar  |  otra tecla: cancelar",
+        "save_damaged": "Tu partida guardada estaba dañada. Se apartó como copia .bak.",
         "start": "NUEVO JUEGO",
         "continue_game": "CONTINUAR",
         "select_char": "ELEGIR PERSONAJE",
@@ -221,51 +394,51 @@ STRINGS = {
         "paused": "PAUSA",
         "resume": "REANUDAR",
         "game_over": "FIN DEL JUEGO",
-        "level_complete": "NIVEL COMPLETO!",
-        "excellent": "EXCELENTE!",
+        "level_complete": "¡NIVEL COMPLETO!",
+        "excellent": "¡EXCELENTE!",
         "good": "BIEN",
-        "weak": "SENAL DEBIL",
+        "weak": "SEÑAL DÉBIL",
         "lives": "VIDAS",
         "score": "PUNTAJE",
         "time_label": "TIEMPO",
         "install_prompt": "Presiona E para instalar antena",
         "skip": "Presiona ENTER para saltar",
-        "connection_lost": "CONEXION PERDIDA",
+        "connection_lost": "CONEXIÓN PERDIDA",
         "press_start": "Presiona ENTER para iniciar",
         "language_select": "SELECCIONAR IDIOMA",
         "controls": "CONTROLES",
         "back": "VOLVER",
-        "city_cdmx": "Ciudad de Mexico",
+        "city_cdmx": "Ciudad de México",
         "city_monterrey": "Monterrey",
         "city_guadalajara": "Guadalajara",
         "city_tijuana": "Tijuana",
         "city_dallas": "Dallas",
         "city_chicago": "Chicago",
-        "city_rio": "Rio de Janeiro",
+        "city_rio": "Río de Janeiro",
         "city_sao_paulo": "São Paulo",
         "city_bogota": "Bogotá",
         "city_buenos_aires": "Buenos Aires",
         "city_miami": "Miami",
         "city_final": "Enfrentamiento Final",
-        "signal_strength": "FUERZA DE SENAL",
+        "signal_strength": "FUERZA DE SEÑAL",
         "installing": "INSTALANDO...",
-        "press_space_lock": "Presiona ESPACIO para fijar senal",
+        "press_space_lock": "Presiona ESPACIO para fijar señal",
         "retry": "REINTENTAR",
-        "main_menu": "MENU PRINCIPAL",
-        "unlocked": "PERSONAJE DESBLOQUEADO!",
+        "main_menu": "MENÚ PRINCIPAL",
+        "unlocked": "¡PERSONAJE DESBLOQUEADO!",
         "locked": "BLOQUEADO",
         "speed": "VELOCIDAD",
         "jump_stat": "SALTO",
         "grip": "AGARRE",
-        "install_skill": "INSTALACION",
+        "install_skill": "INSTALACIÓN",
         "special": "ESPECIAL",
         "loading": "CARGANDO...",
-        "checkpoint": "PUNTO DE CONTROL!",
-        "bonus": "BONUS!",
-        "perfect": "PERFECTO!",
-        "combo": "COMBO!",
-        "rain_warning": "Lluvia en camino!",
-        "wind_warning": "Vientos fuertes!",
+        "checkpoint": "¡PUNTO DE CONTROL!",
+        "bonus": "¡BONUS!",
+        "perfect": "¡PERFECTO!",
+        "combo": "¡COMBO!",
+        "rain_warning": "¡Lluvia en camino!",
+        "wind_warning": "¡Vientos fuertes!",
         "help_title": "CONTROLES E INSTRUCCIONES",
         "help_move": "WASD / Flechas - Mover",
         "help_jump": "ESPACIO - Saltar / Doble Salto",
@@ -274,51 +447,112 @@ STRINGS = {
         "help_special": "Q - Habilidad Especial",
         "help_pause": "ESC - Pausa",
         "help_fullscreen": "F - Pantalla Completa",
-        "help_skip": "TAB - Saltar Dialogo / Escena",
+        "help_skip": "TAB - Saltar Diálogo / Escena",
         "help_info": "H - Esta Pantalla de Ayuda",
-        "help_howto_title": "COMO JUGAR",
-        "help_howto_1": "Corre por techos, sube postes y columpia en cables de fibra.",
-        "help_howto_2": "Instala antenas en los puntos marcados — sincroniza la senal!",
+        "help_howto_title": "CÓMO JUGAR",
+        "help_howto_1": "Corre por techos, sube postes y colúmpiate en cables de fibra.",
+        "help_howto_2": "Instala antenas en los puntos marcados — ¡sincroniza la señal!",
         "help_howto_3": "Evita competidores, jammers RF y mal clima.",
-        "help_howto_4": "Cada personaje tiene una habilidad especial unica (tecla Q).",
+        "help_howto_4": "Cada personaje tiene una habilidad especial única (tecla Q).",
         "help_howto_5": "Llega al final de cada nivel para avanzar a la siguiente ciudad.",
         "help_press_close": "Presiona H o ESC para cerrar",
         "options_title": "OPCIONES",
-        "opt_music_vol": "Volumen Musica",
+        "opt_music_vol": "Volumen Música",
         "opt_sfx_vol": "Volumen Efectos",
         "opt_language": "Idioma",
         "opt_fullscreen": "Pantalla Completa",
-        "opt_screenshake": "Vibracion de Pantalla",
-        "opt_on": "SI",
+        "opt_screenshake": "Vibración de Pantalla",
+        "opt_effects": "Efectos Visuales",
+        "opt_full": "COMPLETOS",
+        "opt_reduced": "REDUCIDOS",
+        "opt_on": "SÍ",
         "opt_off": "NO",
-        "opt_back": "Volver al Menu",
-        "opt_credits": "Creditos",
+        "opt_back": "Volver al Menú",
+        "opt_credits": "Créditos",
     },
     "PT": {
         "title": "BAND//WIDTH",
+        "save_failed": "NÃO foi possível salvar seu progresso. Verifique o espaço em disco e as permissões.",
+        "boot_skip": "ENTER: pular",
+        "menu_help": "H: Ajuda",
+        "map_hint": "SETAS: escolher   ENTER: jogar   ESC: voltar",
+        "char_hint": "SETAS: escolher   ENTER: confirmar   ESC: voltar",
+        "subtitle": "Um jogo de plataforma WISP",
+        "levels_range": "Níveis",
+        "rival": "Rival",
+        "hazard": "Perigo",
+        "hz_heat": "Calor",
+        "hz_smog": "Poluição",
+        "hz_drones": "Drones",
+        "hz_vertical": "Alturas",
+        "hz_skyscrapers": "Arranha-céus",
+        "hz_altitude": "Altitude",
+        "hz_wind": "Vento",
+        "hz_hurricane": "Furacão",
+        "hz_all": "Tudo",
+        "installs": "Instalações",
+        "time_bonus": "Bônus de tempo",
+        "no_damage_bonus": "Bônus sem dano",
+        "next_level": "Pressione ENTER para o próximo nível",
+        "scoring": "PONTOS",
+        "sc_excellent": "Instalação excelente",
+        "sc_good": "Instalação boa",
+        "sc_competitor": "Vencer concorrente",
+        "sc_jammer": "Jammer destruído",
+        "options_hint": "ESQ/DIR para ajustar  |  ENTER para escolher",
+        "boss_name": "O SENHOR DO ESPECTRO",
+        "exit": "SAÍDA",
+        "swapped": "CONTROLES INVERTIDOS",
+        "boss_hint_1": "Pise nele! Desvie das multas",
+        "boss_hint_2": "Caminhões blindados: desvie, não pise",
+        "boss_hint_3": "Interferência! Ele inverte os controles",
+        "boss_hint_4": "Instale as 5 antenas com E",
+        "hp_cable": "Cabo de fibra: agarre com E e balance",
+        "hp_pole": "Poste: agarre com E e suba ou desça",
+        "hp_antenna": "Antena: aperte E e trave o sinal",
+        "hp_jammer": "Jammer: pise 3 vezes",
+        "hp_truck": "Caminhão rival: teto +400, os lados ferem",
+        "hp_exit": "Saída: abre com todas as antenas",
+        "hp_title": "NOS TELHADOS",
+        "phase": "Fase",
+        "antennas": "Antenas",
+        "desc_rico": "Chicote: puxa até os postes",
+        "desc_vero": "Scan: congela jammers",
+        "desc_aurelio": "Antena fantasma de relé",
+        "desc_morxel": "Reinício: desliga obstáculos",
+        "unlock_rico": "Disponível desde o início",
+        "unlock_vero": "Complete CDMX (nível 6)",
+        "unlock_aurelio": "Complete São Paulo (nível 15)",
+        "unlock_morxel": "Vença o chefe final (nível 30)",
+        "code_wispa": "+25% de velocidade!",
+        "code_michelada": "sinal perfeito!",
+        "code_cambalache": "Don Aurelio veio ajudar!",
+        "aurelio_tip": "Perdido, garoto? Respire fundo. Instale todas as antenas e depois procure a saída.",
+        "confirm_new": "Recomeçar apaga seu progresso. ENTER: confirmar  |  outra tecla: cancelar",
+        "save_damaged": "Seu jogo salvo estava danificado. Foi guardado como cópia .bak.",
         "start": "NOVO JOGO",
         "continue_game": "CONTINUAR",
         "select_char": "ESCOLHER PERSONAGEM",
-        "options": "OPCOES",
+        "options": "OPÇÕES",
         "quit": "SAIR",
         "paused": "PAUSADO",
         "resume": "RETOMAR",
         "game_over": "FIM DE JOGO",
-        "level_complete": "NIVEL COMPLETO!",
+        "level_complete": "NÍVEL COMPLETO!",
         "excellent": "EXCELENTE!",
         "good": "BOM",
         "weak": "SINAL FRACO",
         "lives": "VIDAS",
-        "score": "PONTUACAO",
+        "score": "PONTUAÇÃO",
         "time_label": "TEMPO",
         "install_prompt": "Pressione E para instalar antena",
         "skip": "Pressione ENTER para pular",
-        "connection_lost": "CONEXAO PERDIDA",
+        "connection_lost": "CONEXÃO PERDIDA",
         "press_start": "Pressione ENTER para iniciar",
         "language_select": "SELECIONAR IDIOMA",
         "controls": "CONTROLES",
         "back": "VOLTAR",
-        "city_cdmx": "Cidade do Mexico",
+        "city_cdmx": "Cidade do México",
         "city_monterrey": "Monterrey",
         "city_guadalajara": "Guadalajara",
         "city_tijuana": "Tijuana",
@@ -330,52 +564,55 @@ STRINGS = {
         "city_buenos_aires": "Buenos Aires",
         "city_miami": "Miami",
         "city_final": "Confronto Final",
-        "signal_strength": "FORCA DO SINAL",
+        "signal_strength": "FORÇA DO SINAL",
         "installing": "INSTALANDO...",
-        "press_space_lock": "Pressione ESPACO para travar sinal",
+        "press_space_lock": "Pressione ESPAÇO para travar sinal",
         "retry": "TENTAR NOVAMENTE",
         "main_menu": "MENU PRINCIPAL",
         "unlocked": "PERSONAGEM DESBLOQUEADO!",
         "locked": "BLOQUEADO",
         "speed": "VELOCIDADE",
         "jump_stat": "PULO",
-        "grip": "ADERENCIA",
-        "install_skill": "INSTALACAO",
+        "grip": "ADERÊNCIA",
+        "install_skill": "INSTALAÇÃO",
         "special": "ESPECIAL",
         "loading": "CARREGANDO...",
         "checkpoint": "CHECKPOINT!",
-        "bonus": "BONUS!",
+        "bonus": "BÔNUS!",
         "perfect": "PERFEITO!",
         "combo": "COMBO!",
         "rain_warning": "Chuva chegando!",
         "wind_warning": "Ventos fortes!",
-        "help_title": "CONTROLES E INSTRUCOES",
+        "help_title": "CONTROLES E INSTRUÇÕES",
         "help_move": "WASD / Setas - Mover",
-        "help_jump": "ESPACO - Pular / Pulo Duplo",
+        "help_jump": "ESPAÇO - Pular / Pulo Duplo",
         "help_sprint": "SHIFT - Correr",
         "help_interact": "E - Interagir / Instalar Antena",
         "help_special": "Q - Habilidade Especial",
         "help_pause": "ESC - Pausar",
         "help_fullscreen": "F - Tela Cheia",
-        "help_skip": "TAB - Pular Dialogo / Cena",
+        "help_skip": "TAB - Pular Diálogo / Cena",
         "help_info": "H - Esta Tela de Ajuda",
         "help_howto_title": "COMO JOGAR",
         "help_howto_1": "Corra pelos telhados, suba postes e balance nos cabos de fibra.",
         "help_howto_2": "Instale antenas nos pontos marcados — sincronize o sinal!",
         "help_howto_3": "Evite concorrentes, jammers RF e mau tempo.",
-        "help_howto_4": "Cada personagem tem uma habilidade especial unica (tecla Q).",
-        "help_howto_5": "Chegue ao final de cada nivel para avancar para a proxima cidade.",
+        "help_howto_4": "Cada personagem tem uma habilidade especial única (tecla Q).",
+        "help_howto_5": "Chegue ao final de cada nível para avançar para a próxima cidade.",
         "help_press_close": "Pressione H ou ESC para fechar",
-        "options_title": "OPCOES",
-        "opt_music_vol": "Volume Musica",
+        "options_title": "OPÇÕES",
+        "opt_music_vol": "Volume Música",
         "opt_sfx_vol": "Volume Efeitos",
         "opt_language": "Idioma",
         "opt_fullscreen": "Tela Cheia",
-        "opt_screenshake": "Vibracao de Tela",
+        "opt_screenshake": "Vibração de Tela",
+        "opt_effects": "Efeitos Visuais",
+        "opt_full": "COMPLETOS",
+        "opt_reduced": "REDUZIDOS",
         "opt_on": "SIM",
-        "opt_off": "NAO",
+        "opt_off": "NÃO",
         "opt_back": "Voltar ao Menu",
-        "opt_credits": "Creditos",
+        "opt_credits": "Créditos",
     },
 }
 
@@ -792,6 +1029,668 @@ class AudioEngine:
 
 
 # ============================================================
+# SECTION 4B: VISUAL KIT
+# Todo lo caro se hornea una vez por ciudad; por cuadro solo se copian superficies.
+# Nada aquí usa el módulo random global: la simulación no cambia por dibujar.
+# ============================================================
+KEY = (255, 0, 255)           # color clave de las franjas de fondo
+INK = (26, 26, 46)            # contorno de todo lo jugable
+HORIZON = 620                 # fila de pantalla del horizonte
+VIEW_DEG = 26.0               # grados de cielo entre el horizonte y el borde superior
+WORLD_BOTTOM = 1200
+
+
+class Motion:
+    """Ajuste 'Efectos': reducidos = sin estelas, deriva, destellos ni partículas de ambiente."""
+    reduced = False
+
+
+# sun: (azimut -1..1 en pantalla, elevación en grados)   alt: metros sobre el mar
+# haze: densidad de bruma   tint/k: color que dirige el cielo físico y cuánto
+# clouds: (cobertura, y, alto) por capa   walls: (material, color)   arch: siluetas de fondo
+CITY_LOOK = {
+    0: dict(lum=0.5, sun=(-0.62, 8.5), alt=540, turb=2.2, haze=1.0, expo=12, tint=((64, 104, 196), (255, 178, 128)), k=0.46,
+            light=(1.0, 0.80, 0.56), clouds=((0.50, 118, 150), (0.40, 262, 190)), ambient="polvo", amb_col=(255, 214, 150),
+            walls=(("stucco", (196, 118, 84)), ("block", (160, 152, 144)), ("stucco", (222, 176, 112)), ("brick", (168, 92, 70)), ("stucco", (206, 196, 178))),
+            roof=(176, 92, 66), arch="industrial", glass=(120, 150, 180)),
+    1: dict(lum=0.46, sun=(0.45, 15), alt=2240, turb=6.0, haze=1.7, expo=13, tint=((150, 158, 172), (226, 204, 176)), k=0.45,
+            light=(1.0, 0.90, 0.74), clouds=((0.62, 110, 150), (0.30, 280, 150)), ambient="smog", amb_col=(214, 200, 180),
+            walls=(("stucco", (170, 84, 74)), ("brick", (136, 74, 62)), ("stucco", (214, 190, 150)), ("block", (150, 146, 140)), ("stucco", (92, 124, 120))),
+            roof=(150, 82, 66), arch="colonial", glass=(140, 156, 166)),
+    2: dict(lum=0.42, sun=(-0.5, 19.5), alt=1560, turb=1.6, haze=0.75, expo=11, tint=((74, 140, 214), (214, 226, 232)), k=0.35,
+            light=(1.0, 0.95, 0.84), clouds=((0.52, 120, 170), (0.46, 250, 190)), ambient="hojas", amb_col=(150, 120, 214),
+            walls=(("stucco", (232, 214, 178)), ("stucco", (212, 150, 90)), ("concrete", (190, 186, 178)), ("brick", (176, 104, 74)), ("stucco", (240, 236, 224))),
+            roof=(190, 104, 70), arch="tech", glass=(96, 156, 190)),
+    3: dict(lum=0.42, sun=(0.55, 18), alt=10, turb=2.6, haze=1.05, expo=11, tint=((58, 158, 214), (206, 236, 236)), k=0.50,
+            light=(1.0, 0.94, 0.80), clouds=((0.55, 120, 170), (0.55, 230, 220)), ambient="gaviotas", amb_col=(255, 255, 255),
+            walls=(("brick", (196, 98, 66)), ("stucco", (244, 200, 92)), ("stucco", (92, 178, 170)), ("stucco", (236, 136, 124)), ("brick", (176, 84, 60))),
+            roof=(188, 96, 64), arch="morro", glass=(110, 180, 200)),
+    4: dict(lum=0.38, sun=(0.3, 4), alt=760, turb=4.5, haze=1.5, expo=15, tint=((92, 98, 134), (214, 164, 150)), k=0.55,
+            light=(0.94, 0.82, 0.78), clouds=((0.72, 110, 170), (0.52, 250, 190)), ambient="llovizna", amb_col=(200, 206, 230),
+            walls=(("concrete", (150, 150, 158)), ("concrete", (126, 128, 140)), ("glass", (96, 112, 136)), ("block", (138, 134, 134)), ("stucco", (176, 164, 156))),
+            roof=(112, 112, 124), arch="torres", glass=(130, 150, 176)),
+    5: dict(lum=0.44, sun=(-0.4, 6), alt=130, turb=1.8, haze=0.85, expo=13, tint=((70, 96, 190), (255, 160, 100)), k=0.45,
+            light=(1.0, 0.78, 0.54), clouds=((0.42, 110, 120), (0.32, 300, 120)), ambient="polvo", amb_col=(255, 206, 150),
+            walls=(("brick", (158, 84, 64)), ("concrete", (190, 182, 170)), ("glass", (84, 120, 156)), ("brick", (132, 70, 56)), ("stucco", (214, 196, 168))),
+            roof=(132, 116, 104), arch="corporativo", glass=(100, 140, 180)),
+    6: dict(lum=0.42, sun=(0.5, 19), alt=2600, turb=2.4, haze=1.6, expo=12, tint=((92, 132, 176), (204, 216, 222)), k=0.45,
+            light=(0.96, 0.95, 0.92), clouds=((0.66, 110, 180), (0.62, 260, 230)), ambient="neblina", amb_col=(230, 238, 244),
+            walls=(("brick", (170, 78, 54)), ("brick", (150, 68, 50)), ("brick", (188, 98, 70)), ("stucco", (222, 208, 184)), ("brick", (138, 66, 52))),
+            roof=(146, 76, 58), arch="andino", glass=(150, 172, 186)),
+    7: dict(lum=0.46, sun=(-0.35, 11), alt=25, turb=1.8, haze=0.9, expo=10, tint=((84, 130, 210), (240, 200, 186)), k=0.45,
+            light=(1.0, 0.88, 0.72), clouds=((0.50, 100, 120), (0.42, 250, 170)), ambient="hojas", amb_col=(214, 176, 90),
+            walls=(("stucco", (222, 210, 188)), ("stucco", (72, 132, 176)), ("stucco", (226, 170, 60)), ("stucco", (196, 76, 66)), ("concrete", (186, 180, 170))),
+            roof=(110, 116, 124), arch="porteno", glass=(130, 156, 178)),
+    8: dict(lum=0.42, sun=(0.6, 5), alt=2, turb=2.0, haze=0.8, expo=16, tint=((70, 92, 186), (255, 140, 168)), k=0.50,
+            light=(1.0, 0.74, 0.70), clouds=((0.46, 110, 160), (0.52, 250, 210)), ambient="destellos", amb_col=(120, 255, 236),
+            walls=(("stucco", (246, 214, 206)), ("stucco", (164, 226, 214)), ("stucco", (250, 236, 200)), ("stucco", (244, 168, 180)), ("stucco", (206, 220, 244))),
+            roof=(210, 190, 190), arch="artdeco", glass=(110, 200, 214)),
+    9: dict(lum=0.055, sun=(0.42, 3), alt=600, turb=3.0, haze=1.2, expo=9, tint=((26, 18, 66), (232, 70, 130)), k=0.86,
+            light=(1.0, 0.56, 0.72), clouds=((0.60, 110, 190), (0.55, 250, 230)), ambient="brasas", amb_col=(255, 110, 190), stars=True,
+            walls=(("concrete", (92, 84, 116)), ("glass", (70, 70, 120)), ("concrete", (76, 68, 98)), ("block", (88, 80, 104)), ("glass", (92, 66, 124))),
+            roof=(96, 74, 120), arch="torres", glass=(150, 110, 210)),
+}
+
+
+# ---- ruido y luz ----------------------------------------------------------
+def _noise(shape, cells, rng):
+    """Ruido de valor que repite en todos sus ejes (2D o 3D)."""
+    g = rng.random(cells, dtype=np.float32)
+    for ax, (n, c) in enumerate(zip(shape, cells)):
+        pos = np.arange(n, dtype=np.float32) * c / n
+        i = pos.astype(int)
+        f = pos - i
+        f = (f * f * (3 - 2 * f)).reshape([-1 if k == ax else 1 for k in range(len(shape))])
+        lo = np.take(g, i % c, axis=ax)
+        g = lo + (np.take(g, (i + 1) % c, axis=ax) - lo) * f
+    return g
+
+
+def _fbm(shape, cells, rng, octaves=5):
+    out, amp = 0, 0.5
+    for o in range(octaves):
+        out = out + amp * _noise(shape, [max(1, min(c << o, n)) for c, n in zip(cells, shape)], rng)
+        amp *= 0.5
+    return out / (1 - 0.5 ** octaves)
+
+
+def _lin(c):
+    return (np.asarray(c, dtype=np.float32) / 255.0) ** 2.2
+
+
+def _rgb8(lin):
+    return (np.clip(lin, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
+
+
+def _pbr(height, albedo, rough, metal, sun, light, ambient=0.42):
+    """GGX con luz fija: la cámara es ortográfica y el sol no se mueve, así que hornearlo es exacto."""
+    gx, gy = np.gradient(height)
+    inv = 1 / np.sqrt(gx * gx + gy * gy + 1)
+    nx, ny, nz = -gx * inv, -gy * inv, inv
+    lx, ly, lz = sun
+    ndl = np.clip(nx * lx + ny * ly + nz * lz, 0, 1)
+    hl = math.sqrt(lx * lx + ly * ly + (lz + 1) ** 2)
+    hx, hy, hz = lx / hl, ly / hl, (lz + 1) / hl
+    ndh = np.clip(nx * hx + ny * hy + nz * hz, 0, 1)
+    a2 = np.clip(rough, 0.08, 1) ** 4
+    d = a2 / (math.pi * (ndh * ndh * (a2 - 1) + 1) ** 2)
+    fres = (1 - hz) ** 5
+    alb = _lin(albedo) if not isinstance(albedo, np.ndarray) else albedo
+    f0 = 0.04 * (1 - metal) + alb * metal
+    spec = d[..., None] * (f0 + (1 - f0) * fres) * 0.25
+    sky = (0.62 - 0.38 * ny)[..., None] * np.array([0.72, 0.82, 1.0], np.float32) * ambient
+    sunc = np.array(light, np.float32) * 1.9
+    return alb * (1 - metal * 0.6) * (ndl[..., None] * sunc / 1.6 + sky) + spec * sunc * ndl[..., None]
+
+
+# ---- cielo: dispersión simple de Rayleigh + Mie + ozono, integrada en 96x54 ----
+def _sky_light(look, nx=96, ny=54):
+    re, ra = 6360e3, 6420e3
+    az = np.linspace(-1, 1, nx) * math.radians(VIEW_DEG * WIDTH / HORIZON / 2)
+    el = np.radians(np.maximum((1 - np.linspace(0, HEIGHT, ny) / HORIZON) * VIEW_DEG, 0.25))
+    saz, sel = look["sun"][0] * az[-1], math.radians(look["sun"][1])
+    dirs = np.stack(np.broadcast_arrays(np.sin(az)[:, None] * np.cos(el), np.sin(el)[None], np.cos(az)[:, None] * np.cos(el)), -1)
+    sun = np.array([math.sin(saz) * math.cos(sel), math.sin(sel), math.cos(saz) * math.cos(sel)])
+    b_r, b_m = np.array([5.8e-6, 13.5e-6, 33.1e-6]), 21e-6 * look["turb"] / 2
+    b_o = np.array([0.65e-6, 1.88e-6, 0.085e-6])
+    org = np.array([0, re + look["alt"] + 50.0, 0])
+
+    def exit_len(o, d):
+        b = (o * d).sum(-1)
+        return -b + np.sqrt(np.maximum(b * b - (o * o).sum(-1) + ra * ra, 0))
+
+    def dens(p):
+        h = np.maximum(np.sqrt((p * p).sum(-1)) - re, 0)
+        return np.exp(-h / 8000), np.exp(-h / 1200), np.maximum(0, 1 - np.abs(h - 25000) / 15000)
+
+    def rays(dirs):
+        n, m = 16, 6
+        seg = exit_len(org, dirs)[..., None] / n
+        pts = org + dirs[..., None, :] * (seg * (np.arange(n) + 0.5))[..., None]
+        dr, dm, do = dens(pts)
+        odr, odm, odo = (np.cumsum(x * seg, -1) for x in (dr, dm, do))
+        ls = exit_len(pts, sun)[..., None] / m
+        lp = pts[..., None, :] + sun * (ls * (np.arange(m) + 0.5))[..., None]
+        lr, lm, lo = ((x * ls).sum(-1) for x in dens(lp))
+        tau = (odr + lr)[..., None] * b_r + (odm + lm)[..., None] * b_m * 1.1 + (odo + lo)[..., None] * b_o
+        tr = np.exp(-tau)
+        mu = (dirs * sun).sum(-1)[..., None]
+        g = 0.76
+        ph_r = 3 / (16 * math.pi) * (1 + mu * mu)
+        ph_m = 3 / (8 * math.pi) * ((1 - g * g) * (1 + mu * mu)) / ((2 + g * g) * (1 + g * g - 2 * g * mu) ** 1.5)
+        s = seg[..., None]
+        return ((tr * dr[..., None] * s).sum(-2) * b_r * ph_r + (tr * dm[..., None] * s).sum(-2) * b_m * ph_m).astype(np.float32)
+
+    return np.concatenate([rays(d) for d in np.array_split(dirs, 4)])       # por tramos: un cuarto de la memoria
+
+
+def _upscale(a, w, h):
+    for ax, n in ((0, w), (1, h)):
+        pos = np.linspace(0, a.shape[ax] - 1, n, dtype=np.float32)
+        i = np.minimum(pos.astype(int), a.shape[ax] - 2)
+        f = (pos - i).reshape([-1 if k == ax else 1 for k in range(a.ndim)])
+        lo = np.take(a, i, axis=ax)
+        a = lo + (np.take(a, i + 1, axis=ax) - lo) * f
+    return a
+
+
+def _bake_sky(look, rng):
+    """Devuelve (superficie opaca, color de la bruma tomado del propio horizonte, color del aire lejano)."""
+    phys = np.clip(1 - np.exp(-_sky_light(look) * look["expo"]), 0, 1) ** (1 / 2.2) * 0.90
+    v = np.clip(np.linspace(0, HEIGHT / HORIZON, phys.shape[1]), 0, 1)[None, :, None] ** 1.35
+    top, bot = np.array(look["tint"][0], np.float32) / 255, np.array(look["tint"][1], np.float32) / 255
+    k = look["k"]
+    lum = phys.mean(-1, keepdims=True)
+    art = (top + (bot - top) * v) * (0.78 + 0.44 * lum)
+    col = np.clip(phys * (1 - k) + art * k, 0.01, 1)
+    # luminancia objetivo: cielo claro de día (o muy oscuro de noche) para que lo jugable se recorte
+    mean = float((_lin(col[:, 12:42] * 255) @ np.array([0.2126, 0.7152, 0.0722], np.float32)).mean())
+    col = _upscale(col ** (math.log(look["lum"]) / math.log(mean)), len(col), HEIGHT)
+    haze = col[:, HORIZON - 40:HORIZON - 4].mean((0, 1)) * 0.5 + bot * 0.5      # la física propone, la ciudad afina
+    far_air = np.clip(col[:, 250:400].mean((0, 1)) * 255, 0, 255)
+    y = np.arange(HEIGHT, dtype=np.float32)[None, :]
+    w = np.clip((y - HORIZON + 190) / 190, 0, 1)[..., None] ** 1.6
+    sx, sy = WIDTH / 2 * (1 + look["sun"][0]), HORIZON * (1 - look["sun"][1] / VIEW_DEG)
+    lt = np.array(look["light"], np.float32)
+    low = max(0.0, 1 - look["sun"][1] / 18)                                   # bajo: durazno; alto: blanco
+    surf = pygame.Surface((WIDTH, HEIGHT)).convert()
+    for x0 in range(0, WIDTH, 160):                                           # por franjas: el pico de memoria es de 160 columnas
+        x = np.arange(x0, x0 + 160, dtype=np.float32)
+        pos = x * (len(col) - 1) / (WIDTH - 1)
+        i = np.minimum(pos.astype(int), len(col) - 2)
+        c = col[i] + (col[i + 1] - col[i]) * (pos - i).astype(np.float32)[:, None, None]
+        c = c * (1 - w * 0.8) + haze * w * 0.8
+        r = np.sqrt((x[:, None] - sx) ** 2 + (y - sy) ** 2).astype(np.float32)
+        c = np.minimum(c, 0.93) + (0.12 * np.exp(-r / 150))[..., None] * lt
+        if look.get("stars"):
+            st = rng.random(r.shape, dtype=np.float32) > 0.9993
+            c = c + (st * np.clip(1 - y / 420, 0, 1))[..., None] * 0.8
+        disc = np.clip(54.5 - r, 0, 1)[..., None]
+        face = np.array([1.0, 0.99, 0.94], np.float32) - np.array([0.0, 0.20, 0.34], np.float32) * low * np.clip((y - sy + 54) / 108, 0, 1)[..., None]
+        c = c * (1 - disc) + face * disc
+        lum = c.mean(-1, keepdims=True)
+        c = lum + (c - lum) * 1.18
+        c = c * 255 + rng.random((*r.shape, 1), dtype=np.float32) * 1.6 - 0.8   # evita bandas
+        surf.blit(pygame.surfarray.make_surface(np.clip(c, 0, 255).astype(np.uint8)), (x0, 0))
+    return surf, np.float32(np.clip(haze * 255, 0, 255)), np.float32(far_air)
+
+
+# ---- nubes: volumen 3D con absorción y autosombra, integrado una sola vez ----
+def _bake_clouds(look, cover, height, haze, rng, far):
+    w, h, d = 480, max(24, height // 3), 24
+    dens = np.full((w, h, d), -1.0, np.float32)
+    yy, zz = np.arange(h, dtype=np.float32)[None, :, None], (np.arange(d, dtype=np.float32)[None, None, :] - d / 2) * 1.6
+    x = 0.0
+    while x < w - 30:                                                       # cúmulos: racimos de esferas
+        half = rng.uniform(16, 60) * (0.6 if far else 1.0) * (0.6 + cover)
+        tall = min(h * 0.62, half * rng.uniform(0.5, 0.95))
+        for _ in range(int(9 + half / 3)):
+            u = rng.uniform(-1, 1)
+            r = tall * rng.uniform(0.26, 0.46) * (1.15 - 0.6 * abs(u))
+            cx, cy = int(x + half * (1 + u)), h * 0.90 - rng.uniform(0, 1) ** 1.3 * tall * (1 - u * u) - r * 0.35
+            ix = np.arange(int(cx - r - 1), int(cx + r + 2))
+            f = 1 - ((ix - cx)[:, None, None] ** 2 + (yy - cy) ** 2 + (zz - rng.uniform(-5, 5)) ** 2) / (r * r)
+            dens[ix % w] = np.maximum(dens[ix % w], f)
+        x += half * 2 + rng.uniform(10, 150) * (1.15 - cover)
+    bill = np.abs(_fbm((w, h, d), (40, max(3, h // 12), 3), rng, 3) * 2 - 1)
+    base = h * 0.90 - 5 * _fbm((w, 1), (24, 1), rng, 3)[:, :, None]
+    dens = np.clip((dens - 0.05 - bill * 0.75) * 4, 0, 1) * np.clip((base - yy) / 4, 0, 1) * 1.3
+    side = 1 if look["sun"][0] < 0 else -1
+    tau = 0
+    for s in range(1, 8):                                                   # marcha hacia el sol
+        sh = np.roll(dens, (side * s, s, 0), (0, 1, 2))
+        sh[:, :s] = 0
+        tau = tau + sh
+    lit = np.exp(-tau * 0.17)
+    trans = np.exp(-np.cumsum(dens, 2) * 0.5)
+    a = np.concatenate([np.ones((w, h, 1), np.float32), trans[..., :-1]], 2) - trans
+    alpha = 1 - trans[..., -1]
+    shade = np.clip((a * lit).sum(2) / np.maximum(alpha, 1e-3) * 1.15, 0, 1)[..., None]
+    sun_c = np.array(look["light"], np.float32) * 255 * 0.5 + 255 * 0.5
+    dark = haze * 0.52 + np.array(look["tint"][0], np.float32) * 0.42
+    col = dark + (sun_c - dark) * shade
+    mix = 0.40 if far else 0.12
+    col = col * (1 - mix) + haze * mix
+    edge = np.clip((alpha - 0.08) / 0.5, 0, 1) * (0.78 if far else 0.95)
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    px = pygame.surfarray.pixels3d(surf)
+    px[:] = np.clip(col, 0, 255)
+    del px
+    pa = pygame.surfarray.pixels_alpha(surf)
+    pa[:] = edge * 255
+    del pa
+    return pygame.transform.smoothscale(surf, (w * 3, h * 3)).convert_alpha()
+
+
+# ---- materiales -----------------------------------------------------------
+_MATS = {}
+
+
+def _material(kind, color, light, size=256):
+    """Textura repetible de 256 px con altura, albedo, rugosidad y metal ya iluminada."""
+    key = (kind, color, light)
+    if key in _MATS:
+        return _MATS[key]
+    rng = np.random.default_rng(sum(map(ord, kind)) * 7 + sum(color))
+    n = _fbm((size, size), (6, 6), rng, 6)
+    fine = _noise((size, size), (128, 128), rng)
+    x, y = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
+    alb = np.broadcast_to(_lin(color), (size, size, 3)).copy()
+    rough, metal, hgt = 0.85, 0.0, n * 5 + fine * 0.9
+    if kind == "brick":
+        row = y // 8
+        bx = (x + (row % 2) * 10) % 20
+        joint = np.minimum(np.minimum(y % 8, 1.5), np.minimum(bx, 1.5)) / 1.5
+        tone = rng.random((14, 33))[((x + (row % 2) * 10) // 20) % 14, row % 33]
+        alb = alb * (0.72 + 0.5 * tone)[..., None] * (0.55 + 0.45 * joint)[..., None]
+        hgt = joint * 1.6 + fine * 0.8 + n * 1.5
+    elif kind == "block":
+        row = y // 16
+        bx = (x + (row % 2) * 16) % 32
+        joint = np.minimum(np.minimum(y % 16, 1.5), np.minimum(bx, 1.5)) / 1.5
+        alb = alb * (0.80 + 0.34 * rng.random((9, 17))[((x + (row % 2) * 16) // 32) % 9, row % 17])[..., None] * (0.7 + 0.3 * joint)[..., None]
+        hgt = joint * 1.3 + fine * 1.3 + n * 2
+    elif kind == "concrete":
+        seam = np.minimum(np.minimum(x % 64, y % 64), 2) / 2
+        alb = alb * (0.80 + 0.36 * n + 0.10 * fine)[..., None] * (0.72 + 0.28 * seam)[..., None]
+        hgt = n * 6 + fine * 0.8 + seam * 1.2
+    elif kind == "stucco":
+        big = _fbm((size, size), (3, 3), rng, 4)
+        patch = np.clip((big - 0.60) * 14, 0, 1)                            # resanes y descarapelados
+        alb = alb * (0.90 + 0.20 * n)[..., None] * (1 - 0.16 * patch)[..., None]
+        hgt = n * 2.2 + fine * 0.8 - patch * 1.4
+    elif kind == "glass":
+        seam = np.minimum(np.minimum(x % 32, y % 22), 2) / 2
+        pane = rng.random((9, 13))[x // 32 % 9, y // 22 % 13]
+        alb = alb * (0.55 + 0.7 * pane)[..., None] * (0.45 + 0.55 * seam)[..., None]
+        rough, metal, hgt = 0.22, 0.35, seam * 1.2 + n * 0.8
+    elif kind == "sheet":                                                  # lámina acanalada
+        alb = alb * (0.8 + 0.3 * n)[..., None]
+        rough, metal, hgt = 0.42, 0.7, np.sin(x * math.pi / 4) * 1.5 + n * 2
+    elif kind == "steel":
+        rust = np.clip((n - 0.56) * 7, 0, 1)
+        alb = alb * (1 - rust[..., None]) * (0.85 + 0.25 * n)[..., None] + _lin((126, 74, 46)) * rust[..., None]
+        rough, metal, hgt = 0.38 + 0.4 * rust, 0.5, n * 2.5 + fine * 0.35
+    sun = (-0.60, -0.58, 0.55)
+    out = _MATS[key] = _rgb8(_pbr(hgt, alb, rough * np.ones((size, size), np.float32), metal, sun, light))
+    return out
+
+
+def _tex(kind, color, look, w, h, seed=0, down=1):
+    """Recorte w x h del material; down=2..3 lo reduce para edificios lejanos."""
+    if down > 1:
+        big = pygame.surfarray.make_surface(_tex(kind, color, look, w * down, h * down, seed))
+        return pygame.surfarray.array3d(pygame.transform.smoothscale(big, (w, h)))
+    m = _material(kind, tuple(color), tuple(look["light"]))
+    ix = (np.arange(w) + seed * 37) % 256
+    iy = (np.arange(h) + seed * 53) % 256
+    return m[ix][:, iy]
+
+
+def _tex_surf(*a):
+    return pygame.surfarray.make_surface(_tex(*a))
+
+
+def _mul(surf, factor):
+    """Multiplica RGB por un arreglo (w,h) o (w,1): luz y sombra horneadas."""
+    px = pygame.surfarray.pixels3d(surf)
+    f = np.asarray(factor, np.float32)
+    px[:] = np.clip(px * (f[..., None] if f.ndim == 2 else f), 0, 255)
+
+
+def _fog(surf, haze, amount):
+    """Perspectiva aérea: mezcla hacia el color del horizonte. amount: escalar o por fila."""
+    px = pygame.surfarray.pixels3d(surf)
+    a = np.broadcast_to(np.asarray(amount, np.float32), (surf.get_height(),))[None, :, None]
+    a = a * (px != KEY).any(-1)[..., None]
+    px[:] = px * (1 - a) + haze * a
+
+
+def _rect_a(surf, color, rect):
+    s = pygame.Surface(rect[2:], pygame.SRCALPHA)
+    s.fill(color)
+    surf.blit(s, rect[:2])
+
+
+def _glow(radius, color, power=2.0):
+    """Resplandor aditivo (se copia con BLEND_RGB_ADD)."""
+    r = np.hypot(*np.meshgrid(np.arange(-radius, radius), np.arange(-radius, radius), indexing="ij")) / radius
+    return pygame.surfarray.make_surface((np.clip(1 - r, 0, 1) ** power)[..., None] * np.array(color)).convert()
+
+
+# ---- sprites: el dibujo vectorial de siempre, a 4x, con tinta, sombra y luz de borde ----
+SS = 4
+
+
+class _Pen:
+    """Mismas funciones que pygame.draw, escaladas por SS."""
+    last = None
+
+    def __getattr__(self, name):
+        fn = getattr(pygame.draw, name)
+
+        def call(s, c, *a, **k):
+            a = [self._up(v) for v in a]
+            k = {n: v * SS for n, v in k.items()}
+            return fn(s, c, *a, **k)
+        return call
+
+    def _up(self, v):
+        if isinstance(v, pygame.Rect):
+            v = tuple(v)
+        return tuple(self._up(q) for q in v) if isinstance(v, (tuple, list)) else v * SS
+
+    def arc(self, s, c, rect, a, b, width=1):
+        r = pygame.Rect(self._up(tuple(rect)))
+        if width <= 0:
+            return
+        pts = [(r.centerx + math.cos(a + (b - a) * i / 16) * r.w / 2, r.centery - math.sin(a + (b - a) * i / 16) * r.h / 2) for i in range(17)]
+        for p in pts:
+            pygame.draw.circle(s, c, p, width * SS / 2)
+        pygame.draw.lines(s, c, False, pts, width * SS)
+
+    def _thick(self, s, c, p, q, w):
+        (x1, y1), (x2, y2) = p, q
+        ln = math.hypot(x2 - x1, y2 - y1) or 1
+        nx, ny = -(y2 - y1) / ln * w / 2, (x2 - x1) / ln * w / 2
+        pygame.draw.polygon(s, c, [(x1 + nx, y1 + ny), (x2 + nx, y2 + ny), (x2 - nx, y2 - ny), (x1 - nx, y1 - ny)])
+        pygame.draw.circle(s, c, p, w / 2)
+        pygame.draw.circle(s, c, q, w / 2)
+
+    def line(self, s, c, a, b, width=1):
+        p, q, w = self._up(tuple(a)), self._up(tuple(b)), width * SS
+        # Extremidades: el código dibuja color y luego un núcleo oscuro; aquí la tinta va por fuera
+        if self.last and self.last[0] == (p, q) and width == 2 and self.last[2] >= 4:
+            c0, w0 = self.last[1:]
+            self._thick(s, INK, p, q, (w0 + 2) * SS)
+            self._thick(s, c0, p, q, w0 * SS)
+            self.last = None
+            return
+        self._thick(s, c, p, q, w)
+        self.last = ((p, q), c, width)
+
+
+PEN = _Pen()
+
+
+def _grow(mask, r):
+    out = mask.copy()
+    for i in range(12):
+        dx, dy = round(math.cos(i * math.pi / 6) * r), round(math.sin(i * math.pi / 6) * r)
+        out |= np.roll(mask, (dx, dy), (0, 1))
+    return out
+
+
+def ink_sprite(paint, w, h, light=(1.0, 0.86, 0.66), weight=1.7, out=1, halo=True):
+    """paint(surface) dibuja con PEN en coordenadas 1x sobre un lienzo 4x; sale un sprite a escala `out` (hasta 4)."""
+    big = pygame.Surface((w * SS, h * SS), pygame.SRCALPHA)
+    PEN.last = None
+    paint(big)
+    alpha = pygame.surfarray.array_alpha(big)
+    m = alpha > 100
+    px = pygame.surfarray.pixels3d(big)
+    col = px.astype(np.float32)
+    dark = m & ~np.roll(m, (-3 * SS // 2 - 2, -SS), (0, 1)) | (m & ~np.roll(m, (-2, -SS * 2), (0, 1)))
+    rim = m & ~np.roll(m, (SS + 1, SS + 1), (0, 1))
+    grad = np.linspace(1.10, 0.86, h * SS, dtype=np.float32)[None, :, None]
+    col *= grad
+    col[dark] *= 0.70
+    col[rim] = col[rim] * 0.40 + np.array(light, np.float32) * 255 * 0.60
+    col[~m] = INK
+    px[:] = np.clip(col, 0, 255)
+    del px
+    pa = pygame.surfarray.pixels_alpha(big)
+    ink = _grow(m, SS * weight)
+    if halo and CityArt.night() and out == 1:                               # de noche la tinta no recorta: hilo claro por fuera
+        rim = _grow(ink, SS * 1.5)
+        px = pygame.surfarray.pixels3d(big)
+        px[rim & ~ink] = (255, 232, 244)
+        del px
+        ink = rim
+    pa[:] = np.where(m, alpha, np.where(ink, 255, 0))
+    del pa
+    return pygame.transform.smoothscale(big, (int(w * out), int(h * out))).convert_alpha()
+
+
+def _ambient_kit(kind, col):
+    """(cantidad, sprite, modo de copia, velocidad base) de las motas de ambiente de cada ciudad."""
+    dim = tuple(int(c * 0.42) for c in col)
+    if kind == "hojas":                                                     # jacarandas y tipas
+        s = pygame.Surface((7, 5), pygame.SRCALPHA)
+        pygame.draw.ellipse(s, (*[c // 2 for c in col], 255), (0, 0, 7, 5))
+        pygame.draw.ellipse(s, (*col, 255), (1, 1, 5, 3))
+        return 22, s.convert_alpha(), 0, (34, -16)
+    if kind == "gaviotas":
+        s = pygame.Surface((15, 6), pygame.SRCALPHA)
+        for x0, x1, x2 in ((7, 4, 0), (7, 10, 14)):
+            pygame.draw.lines(s, INK, False, [(x0, 5), (x1, 1), (x2, 3)], 2)
+        return 6, s.convert_alpha(), 0, (40, 2)
+    if kind in ("neblina", "smog"):                                         # jirones grandes y muy tenues
+        g = pygame.transform.smoothscale(_glow(40, tuple(int(c * 0.10) for c in col), 1.4), (260, 60))
+        return 9, g.convert(), pygame.BLEND_RGB_ADD, (14, 0)
+    if kind == "brasas":
+        return 40, _glow(5, tuple(int(c * 0.7) for c in col), 1.3), pygame.BLEND_RGB_ADD, (10, 26)
+    return (20 if kind == "llovizna" else 34), _glow(5, dim, 1.3), pygame.BLEND_RGB_ADD, (14, 4)
+
+
+# ---- estado visual de la ciudad en curso ----------------------------------
+class CityArt:
+    """Capas horneadas de una ciudad. Se guarda la última: reintentar un nivel no rehornea."""
+    cache = {}
+    active = None
+
+    @classmethod
+    def current(cls):
+        return cls.active or cls.get(0)
+
+    @classmethod
+    def night(cls):
+        return cls.current().look["lum"] < 0.1
+
+    @classmethod
+    def get(cls, idx):
+        if idx not in cls.cache:
+            cls.cache = {idx: cls(idx)}   # una sola ciudad en memoria
+        return cls.cache[idx]
+
+    def __init__(self, idx):
+        self.look = look = CITY_LOOK[idx]
+        self.idx = idx
+        self.steps, self.clouds = None, []
+        self.sky = self.ridge = self.far = self.mid = self.near = self.floor = None
+        self.haze = self.far_air = np.float32(look["tint"][1])                # provisional hasta hornear el cielo
+        n, self.mote, self.amb_flag, self.amb_v = _ambient_kit(look["ambient"], look["amb_col"])
+        self.motes = np.random.default_rng(idx + 50).random((n, 5), dtype=np.float32)
+
+    def fog_at(self, depth):
+        """Fracción de bruma a una profundidad 0..1 (Beer-Lambert)."""
+        return 1 - math.exp(-self.look["haze"] * depth * 1.6)
+
+
+# ---- cachés y partículas --------------------------------------------------
+_SPRITES = {}
+
+
+def _cached(key, make):
+    key = (key, CityArt.night())                                            # de noche los sprites llevan otro contorno
+    spr = _SPRITES.get(key)
+    if spr is None:
+        spr = _SPRITES[key] = make()
+    return spr
+
+
+class _Still:
+    """Cámara nula para pintar sprites."""
+    x = y = 0
+
+    def world_to_screen(self, x, y):
+        return (x, y)
+
+
+_STILL = _Still()
+
+
+def _flat(color):
+    s = pygame.Surface((WIDTH, HEIGHT)).convert()
+    s.fill(color)
+    return s
+
+
+def ring(surface, color, pos, r, rim=True):
+    """Anillo de color entre tintas y, por fuera, un filo claro: se lee sobre cielo claro, rosa o nocturno."""
+    if rim:
+        pygame.draw.circle(surface, (255, 240, 246), pos, r + 4, 2)
+    pygame.draw.circle(surface, INK, pos, r + 2, 5)
+    pygame.draw.circle(surface, color, pos, r, 2)
+
+
+def _soft_shadow():
+    s = pygame.Surface((40, 9), pygame.SRCALPHA)
+    for i in range(4):
+        pygame.draw.ellipse(s, (20, 16, 40, 40 + i * 26), (i * 4, i, 40 - i * 8, 9 - i * 2))
+    return s.convert_alpha()
+
+
+def _wind_streak(d):
+    w = 190
+    a = np.linspace(0, 1, w, dtype=np.float32) ** 2 * 70
+    a = a if d > 0 else a[::-1]
+    return pygame.surfarray.make_surface(np.repeat(a[:, None], 2, 1)[..., None] * np.array([1, 1, 1])).convert()
+
+
+class FxLayer:
+    """Efectos solo visuales: 192 partículas reciclables, estela del jugador y motas de ambiente.
+
+    ponytail: numpy en CPU con tope de 192; una GPU real exigiría moderngl y otro contexto de video.
+    """
+    N = 192
+
+    def __init__(self):
+        self.p = np.zeros((self.N, 7), np.float32)                          # x y vx vy vida vida_max tipo
+        self.i = 0
+        self.rng = np.random.default_rng(1)
+        self.trail = []
+        self.ground, self.fall, self.done, self.tick = True, 0.0, None, 0
+        self._puffs = {}
+
+    def emit(self, kind, x, y, n, speed, up, life):
+        if Motion.reduced and kind != 2:
+            n = min(n, 3)
+        ang = self.rng.uniform(0, 2 * math.pi, n)
+        v = self.rng.uniform(0.3, 1, n) * speed
+        idx = (self.i + np.arange(n)) % self.N
+        self.i = (self.i + n) % self.N
+        lf = self.rng.uniform(0.6, 1, n) * life
+        self.p[idx] = np.stack([np.full(n, x), np.full(n, y), np.cos(ang) * v, np.sin(ang) * v * 0.45 - up, lf, lf, np.full(n, kind)], 1)
+
+    def update(self, player, level):
+        p, self.tick = self.p, self.tick + 1
+        p[:, 0] += p[:, 2]
+        p[:, 1] += p[:, 3]
+        p[:, 2] *= 0.95
+        p[:, 3] += np.where(p[:, 6] == 0, -0.01, 0.10)
+        p[:, 4] -= 1 / FPS
+        # aterrizaje
+        player.squash = max(0, getattr(player, "squash", 0) - 1)
+        if player.on_ground and not self.ground and self.fall > 5:
+            k = min(1.0, self.fall / MAX_FALL)
+            self.emit(0, player.x, player.y - 2, int(6 + 10 * k), 2.2 + 2.6 * k, 0.4, 0.5)
+            player.squash = 8 * k
+        elif player.on_ground and player.sprinting and abs(player.vx) > 8 and self.tick % 5 == 0:
+            self.emit(0, player.x - math.copysign(10, player.vx), player.y - 2, 2, 1.0, 0.5, 0.35)
+        self.ground, self.fall = player.on_ground, player.vy
+        # estela: desenfoque de movimiento del personaje, no de la pantalla
+        fast = math.hypot(player.vx, player.vy) > 9.5 or player.swinging or getattr(player.character, "lasso_target", None)
+        if fast and player.alive and not Motion.reduced and self.tick % 2 == 0:
+            self.trail.append((player.x, player.y, player.character.sprite()))
+        elif self.trail and self.tick % 2 == 0:
+            self.trail.pop(0)
+        del self.trail[:-5]
+        # antena recién instalada
+        done = {id(ip) for ip in level.install_points if ip.completed}
+        if self.done is not None:
+            for ip in level.install_points:
+                if id(ip) in done - self.done:
+                    self.emit(1, ip.x, ip.y - 54, 26, 6, 1.6, 0.7)
+                    self.emit(2, ip.x, ip.y - 54, 3, 0, 0, 1.1)
+        self.done = done
+
+    def draw(self, surface, camera):
+        for i, (x, y, spr) in enumerate(self.trail):
+            g = _cached(("ghost", id(spr)), lambda: self._ghost(spr))
+            g.set_alpha(22 + i * 20)
+            sx, sy = camera.world_to_screen(x, y)
+            surface.blit(g, (sx - 40, sy - 83))
+        for x, y, vx, vy, life, full, kind in self.p[self.p[:, 4] > 0].tolist():
+            sx, sy = camera.world_to_screen(x, y)
+            k = life / full
+            if kind == 0:
+                self.puff(surface, sx, sy, 5 + (1 - k) * 11, k)
+            elif kind == 1:
+                self.streak(surface, sx, sy, vx, vy, SIGNAL_GOOD, k)
+            else:
+                r = int(12 + (1 - k) * 90)
+                pygame.draw.circle(surface, INK, (sx, sy), r + 1, 5)
+                pygame.draw.circle(surface, SIGNAL_GOOD, (sx, sy), r, max(1, int(3 * k)))
+
+    def ambient(self, surface, camera, art):
+        """Motas sin estado: cada posición es función de (tiempo, índice), como en un vertex shader."""
+        if Motion.reduced:
+            return
+        t, m = pygame.time.get_ticks() / 1000.0, art.motes
+        z = 0.4 + m[:, 2] * 0.8
+        vx, vy = art.amb_v
+        x = (m[:, 0] * 1700 + t * vx * (0.7 + m[:, 3]) - camera.x * z) % 1700 - 300
+        y = 330 + (m[:, 1] * 420 - t * vy * (0.6 + m[:, 4]) + np.sin(t * 0.8 + m[:, 0] * 40) * 12 - camera.y * z * 0.5) % 380
+        on = np.sin(t * 1.4 + m[:, 1] * 60) > -0.3
+        surface.blits([(art.mote, (int(a), int(b)), None, art.amb_flag) for a, b in zip(x[on], y[on])], False)
+
+    def _ghost(self, spr):
+        g = spr.copy()
+        g.fill((60, 235, 200, 0), special_flags=pygame.BLEND_RGB_ADD)
+        return g
+
+    def puff(self, surface, x, y, r, k):
+        r, lv = max(3, min(18, int(r))), max(1, int(k * 6))
+        s = self._puffs.get((r, lv))
+        if s is None:
+            s = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+            for i in range(3):
+                pygame.draw.circle(s, (244, 230, 208, int(26 * lv * (0.5 + i * 0.25))), (r + 1 - i, r + 1 - i), max(1, r - i * r // 4))
+            s = self._puffs[(r, lv)] = s.convert_alpha()
+        surface.blit(s, (x - r, y - r))
+
+    def streak(self, surface, x, y, vx, vy, color, k):
+        x2, y2 = x - vx * 3.2, y - vy * 3.2
+        pygame.draw.line(surface, INK, (x, y), (x2, y2), 4)
+        pygame.draw.line(surface, tuple(int(c * k + 255 * (1 - k) * 0.4) for c in color), (x, y), (x2, y2), 2)
+        surface.blit(_cached(("ember", color), lambda: _glow(9, tuple(int(c * 0.5) for c in color))), (x - 9, y - 9), special_flags=pygame.BLEND_RGB_ADD)
+
+
+FX = FxLayer()
+
+
+# ============================================================
 # SECTION 5: BASE CLASSES
 # ============================================================
 @dataclass
@@ -856,7 +1755,7 @@ class Camera:
         self.target_y = ty - self.height // 2
 
     def shake(self, amount):
-        if not self.shake_enabled:
+        if not self.shake_enabled or Motion.reduced:
             return
         self.shake_amount = max(self.shake_amount, amount)
 
@@ -967,32 +1866,29 @@ class ParticleSystem:
 
     def draw(self, surface, camera):
         for p in self.particles:
-            alpha = max(0.0, min(1.0, p.life / p.max_life))
+            k = max(0.0, min(1.0, p.life / p.max_life))
             sx, sy = camera.world_to_screen(p.x, p.y)
             if sx < -50 or sx > WIDTH + 50 or sy < -50 or sy > HEIGHT + 50:
                 continue
-            r = max(0, min(255, int(p.color[0] * alpha)))
-            g = max(0, min(255, int(p.color[1] * alpha)))
-            b = max(0, min(255, int(p.color[2] * alpha)))
-            color = (r, g, b)
-            if p.particle_type == "rain":
-                end_x = sx + int(p.vx * 2)
-                end_y = sy + int(p.vy * 2)
-                pygame.draw.line(surface, color, (sx, sy), (end_x, end_y), max(1, int(p.size)))
+            if p.particle_type == "rain":                                   # estela = velocidad: desenfoque gratis
+                near = p.color[0] > 140
+                pygame.draw.line(surface, (206, 220, 240) if near else (150, 168, 200), (sx, sy),
+                                 (sx + int(p.vx * 2.4), sy + int(p.vy * (2.6 if near else 1.6))), 1)
             elif p.particle_type == "spark":
-                pygame.draw.circle(surface, color, (sx, sy), max(1, int(p.size)))
+                FX.streak(surface, sx, sy, p.vx, p.vy, p.color, k)
             elif p.particle_type == "dust":
-                pygame.draw.circle(surface, color, (sx, sy), max(1, int(p.size)))
+                FX.puff(surface, sx, sy, p.size * 2, k)
             elif p.particle_type == "signal":
-                radius = max(1, int(p.size))
-                pygame.draw.circle(surface, color, (sx, sy), radius, 2)
+                r = max(2, int(p.size))
+                pygame.draw.circle(surface, INK, (sx, sy), r + 1, 4)
+                pygame.draw.circle(surface, p.color, (sx, sy), r, 2)
 
 
 # ============================================================
 # SECTION 6: PLATFORMS & SURFACES
 # ============================================================
 class Platform:
-    """Base platform class."""
+    """Base platform class. draw() copia un sprite horneado la primera vez que se ve."""
 
     def __init__(self, x, y, w, h, surface_type=SurfaceType.CONCRETE):
         self.rect = pygame.Rect(x, y, w, h)
@@ -1007,8 +1903,106 @@ class Platform:
 
     def draw(self, surface, camera):
         sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
-        pygame.draw.rect(surface, CONCRETE, (sx, sy, self.rect.width, self.rect.height))
-        pygame.draw.rect(surface, DARK_GRAY, (sx, sy, self.rect.width, self.rect.height), 3)
+        if sx > WIDTH + 40 or sx + self.rect.width < -40:
+            return
+        self.ready(CityArt.current())
+        for part, ox, oy in self._parts:
+            surface.blit(part, (sx + ox, sy + oy))
+
+    def ready(self, art):
+        if getattr(self, "_art", None) is not art:
+            self._art, self._parts = art, self._paint(art)
+
+    def _rng(self):
+        return random.Random(self.rect.x * 13 + self.rect.y * 7)
+
+    def _paint(self, art):
+        w, h = self.rect.size
+        slab = _tex_surf("concrete", (170, 164, 158), art.look, w, h).convert()
+        _edge(slab, art)
+        return [(slab, 0, 0)]
+
+
+def _edge(slab, art, top=None):
+    """Lenguaje común de lo pisable: tinta, filo claro arriba, sombra abajo."""
+    w, h = slab.get_size()
+    f = np.linspace(1.08, 0.66, h, dtype=np.float32)[None, :]
+    _mul(slab, np.broadcast_to(f, (w, h)))
+    pygame.draw.rect(slab, INK, (0, 0, w, h), 2)
+    lt = top or tuple(int(c * 255 * 0.35 + 255 * 0.65) for c in art.look["light"])
+    pygame.draw.rect(slab, lt, (2, 2, w - 4, 3))
+    pygame.draw.line(slab, tuple(int(c * 0.62) for c in lt), (2, 5), (w - 3, 5))
+
+
+def _facade(plat, art, h):
+    """Fachada bajo la losa: material, ventanas, instalaciones y bruma hacia la calle."""
+    look, rng = art.look, plat._rng()
+    w = plat.rect.width
+    mat, col = rng.choice(look["walls"])
+    s = _tex_surf(mat, col, look, w, h, rng.randint(0, 6)).convert()
+    ww, wh = 18, 24
+    n = max(1, (w - 14) // 38)
+    gap = w / n
+    warm = (255, 208, 128)
+    frame = tuple(int(c * 0.42) for c in col)
+    for fl in range(0, max(1, min(9, (h - 26) // 52))):
+        y = 22 + fl * 52
+        band = tuple(min(255, int(c * 1.10)) for c in col)
+        pygame.draw.rect(s, band, (0, y + 38, w, 3))
+        pygame.draw.rect(s, tuple(int(c * 0.6) for c in col), (0, y + 41, w, 2))
+        for i in range(n):
+            x = int(gap * (i + 0.5) - ww / 2)
+            lit = rng.random() < 0.3
+            pygame.draw.rect(s, frame, (x - 2, y - 2, ww + 4, wh + 4))
+            for k in range(wh):                                             # reflejo del cielo en el vidrio
+                t = k / wh
+                g = [int(a * (0.75 - 0.4 * t) + b * 0.16) for a, b in zip(look["glass"], art.haze)]
+                pygame.draw.line(s, [int(a * (1.0 - 0.25 * t)) for a in warm] if lit else g, (x, y + k), (x + ww - 1, y + k))
+            pygame.draw.line(s, frame, (x + ww // 2, y), (x + ww // 2, y + wh - 1), 2)
+            pygame.draw.rect(s, (228, 216, 200), (x - 4, y + wh + 2, ww + 8, 3))
+            r = rng.random()
+            if r < 0.22:                                                    # minisplit
+                pygame.draw.rect(s, (206, 204, 198), (x - 1, y + wh + 6, 20, 10), border_radius=2)
+                pygame.draw.circle(s, (120, 122, 126), (x + 6, y + wh + 11), 4, 1)
+                pygame.draw.line(s, frame, (x + 19, y + wh + 12), (x + 22, y + wh + 30))
+            elif r < 0.42:                                                  # protección de herrería
+                for bx in range(x, x + ww + 1, 4):
+                    pygame.draw.line(s, (40, 40, 48), (bx, y), (bx, y + wh))
+            elif r < 0.52:                                                  # ropa tendida
+                pygame.draw.line(s, frame, (x - 8, y + wh + 7), (x + ww + 8, y + wh + 7))
+                for j, cc in enumerate(((206, 84, 84), (238, 232, 220), (84, 132, 176))):
+                    pygame.draw.rect(s, cc, (x - 5 + j * 10, y + wh + 7, 8, 10))
+    side = np.ones((w, h), np.float32)
+    lit_left = look["sun"][0] < 0
+    ramp = np.clip(np.arange(w, dtype=np.float32) / 12, 0, 1)
+    side *= (1.0 - 0.34 * (1 - (ramp[::-1] if lit_left else ramp)))[:, None]
+    side *= (0.52 + 0.48 * np.clip(np.arange(h, dtype=np.float32) / 26, 0, 1))[None, :] * 0.86   # sombra de la losa
+    _mul(s, side)
+    x = 0 if lit_left else w - 2
+    _rect_a(s, (*[int(c * 255) for c in look["light"]], 110), (x, 0, 2, h))
+    for x in (0, w - 2):
+        pygame.draw.rect(s, INK, (x, 0, 2, h))
+    _fog(s, art.haze, np.clip(0.12 + (np.arange(h, dtype=np.float32) - 40) / 430, 0.10, 0.90))
+    return s
+
+
+def _legs(plat, art, xs, half, depth=230, lattice=True):
+    """Estructura decorativa bajo una plataforma metálica; se disuelve en la bruma."""
+    w = plat.rect.width
+    s = pygame.Surface((w, depth), pygame.SRCALPHA)
+    c = tuple(int(a * 0.42 + b * 0.58) for a, b in zip(art.haze, (58, 58, 78)))
+    for cx in xs:
+        for sg in (-1, 1):
+            pygame.draw.line(s, c, (cx + sg * half, 0), (cx + sg * half * 1.5, depth), 3)
+        if lattice:
+            for i, y in enumerate(range(0, depth, 26)):
+                a, b = (-1, 1) if i % 2 else (1, -1)
+                pygame.draw.line(s, c, (cx + a * half * 1.1, y), (cx + b * half * 1.2, y + 26), 2)
+                pygame.draw.line(s, c, (cx - half * 1.1, y), (cx + half * 1.1, y), 1)
+    pa = pygame.surfarray.pixels_alpha(s)
+    pa[:] = pa * np.linspace(1, 0, depth, dtype=np.float32)[None, :] ** 0.8
+    del pa
+    return s.convert_alpha()
 
 
 class Rooftop(Platform):
@@ -1022,111 +2016,53 @@ class Rooftop(Platform):
             dx = random.randint(10, max(11, w - 40))
             detail_type = random.choice(["tinaco", "vent", "pipe"])
             self.details.append((dx, detail_type))
-        rng = random.Random(x * 13 + y * 7)
-        self.wall_color = (
-            140 + rng.randint(-15, 15),
-            130 + rng.randint(-15, 15),
-            120 + rng.randint(-15, 15)
-        )
 
-    def draw(self, surface, camera):
-        sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
-        if sx > WIDTH + 100 or sx + self.rect.width < -100:
-            return
-        w, h = self.rect.width, self.rect.height
+    def _paint(self, art):
+        w, h = self.rect.size
+        look = art.look
+        slab = _tex_surf("concrete", tuple(int(a * 0.5 + b * 0.5) for a, b in zip(look["roof"], (168, 162, 156))), look, w, h, self.rect.x % 5).convert()
+        coat = _tex_surf("stucco", look["roof"], look, w, 13, 2)            # impermeabilizante que escurre
+        slab.blit(coat, (0, 0))
+        rng = self._rng()
+        for x in range(3, w - 6, 9):
+            pygame.draw.rect(slab, look["roof"], (x, 12, 6, rng.randint(1, 9)), border_radius=3)
+        _edge(slab, art)
+        back = self._paint_back(art, w)
+        return [(back, 0, 4 - back.get_height()), (_facade(self, art, max(60, WORLD_BOTTOM - self.rect.bottom)), 0, h), (slab, 0, 0)]
 
-        # Building side wall (below roof surface)
-        wall_h = 60
-        wall_color = self.wall_color
-        wall_dark = tuple(max(0, c - 30) for c in wall_color)
-        pygame.draw.rect(surface, wall_color, (sx, sy + h, w, wall_h))
-        pygame.draw.rect(surface, wall_dark, (sx, sy + h, w, wall_h), 2)
-
-        # Windows on side wall (2 rows)
-        win_w, win_h = 10, 12
-        win_spacing = 24
-        for row in range(2):
-            wy = sy + h + 8 + row * 22
-            for wx_off in range(12, w - 12, win_spacing):
-                wx = sx + wx_off
-                is_lit = random.Random(int(wx * 100 + wy)).random() > 0.4
-                if is_lit:
-                    glow = (255, 230, 150)
-                    pygame.draw.rect(surface, glow, (wx, wy, win_w, win_h))
-                    pygame.draw.rect(surface, (200, 180, 100), (wx, wy, win_w, win_h), 1)
-                else:
-                    pygame.draw.rect(surface, (60, 65, 75), (wx, wy, win_w, win_h))
-                    pygame.draw.rect(surface, (40, 45, 55), (wx, wy, win_w, win_h), 1)
-                # Window cross
-                pygame.draw.line(surface, (80, 80, 80), (wx + win_w // 2, wy), (wx + win_w // 2, wy + win_h), 1)
-                pygame.draw.line(surface, (80, 80, 80), (wx, wy + win_h // 2), (wx + win_w, wy + win_h // 2), 1)
-
-        # Roof surface
-        pygame.draw.rect(surface, CONCRETE, (sx, sy, w, h))
-
-        # Concrete texture dots
-        rng = random.Random(self.rect.x * 7 + self.rect.y)
-        for _ in range(w // 4):
-            tx = sx + rng.randint(0, w)
-            ty = sy + rng.randint(0, h)
-            tc = rng.randint(-15, 15)
-            dot_c = tuple(max(0, min(255, c + tc)) for c in CONCRETE)
-            surface.set_at((int(tx), int(ty)), dot_c)
-
-        # Parapet (raised edge)
-        parapet_h = 6
-        parapet_color = (165, 160, 155)
-        pygame.draw.rect(surface, parapet_color, (sx, sy - parapet_h, w, parapet_h))
-        pygame.draw.rect(surface, (140, 135, 130), (sx, sy - parapet_h, w, parapet_h), 2)
-        # Parapet shadow on roof
-        shadow_surf = pygame.Surface((w, 4), pygame.SRCALPHA)
-        shadow_surf.fill((0, 0, 0, 40))
-        surface.blit(shadow_surf, (sx, sy))
-
-        # Side edge outline
-        pygame.draw.rect(surface, (120, 115, 110), (sx, sy, w, h), 3)
-
-        # Roof details
-        for dx, dtype in self.details:
-            bx = sx + dx
-            if dtype == "tinaco":
-                # Water tank - cylindrical
-                tank_w, tank_h = 22, 28
-                # Tank body
-                pygame.draw.rect(surface, (70, 75, 85), (bx, sy - tank_h, tank_w, tank_h))
-                # Highlight stripe
-                pygame.draw.rect(surface, (90, 95, 105), (bx + 2, sy - tank_h, 6, tank_h))
-                # Lid
-                pygame.draw.ellipse(surface, (85, 90, 100), (bx - 2, sy - tank_h - 4, tank_w + 4, 8))
-                pygame.draw.ellipse(surface, (60, 65, 75), (bx - 2, sy - tank_h - 4, tank_w + 4, 8), 2)
-                # Support legs
-                pygame.draw.line(surface, (80, 80, 80), (bx + 3, sy), (bx + 3, sy + 4), 2)
-                pygame.draw.line(surface, (80, 80, 80), (bx + tank_w - 3, sy), (bx + tank_w - 3, sy + 4), 2)
-                # Pipe
-                pygame.draw.line(surface, (100, 100, 100), (bx + tank_w, sy - tank_h // 2), (bx + tank_w + 12, sy - tank_h // 2), 2)
-                pygame.draw.line(surface, (100, 100, 100), (bx + tank_w + 12, sy - tank_h // 2), (bx + tank_w + 12, sy), 2)
-                # Outline
-                pygame.draw.rect(surface, (50, 55, 65), (bx, sy - tank_h, tank_w, tank_h), 2)
-            elif dtype == "vent":
-                # Louvered vent box
-                vent_w, vent_h = 18, 14
-                pygame.draw.rect(surface, (155, 155, 165), (bx, sy - vent_h, vent_w, vent_h))
-                # Louver slats
-                for sl in range(4):
-                    sly = sy - vent_h + 2 + sl * 3
-                    pygame.draw.line(surface, (120, 120, 130), (bx + 2, sly), (bx + vent_w - 2, sly), 1)
-                # Shadow below vent
-                shadow_s = pygame.Surface((vent_w + 4, 3), pygame.SRCALPHA)
-                shadow_s.fill((0, 0, 0, 30))
-                surface.blit(shadow_s, (bx - 2, sy))
-                pygame.draw.rect(surface, (100, 100, 110), (bx, sy - vent_h, vent_w, vent_h), 2)
-            elif dtype == "pipe":
-                # Vertical pipe with elbow
-                pipe_h = 20
-                pygame.draw.rect(surface, (130, 130, 140), (bx, sy - pipe_h, 6, pipe_h))
-                pygame.draw.rect(surface, (145, 145, 155), (bx, sy - pipe_h, 2, pipe_h))  # highlight
-                pygame.draw.ellipse(surface, (110, 110, 120), (bx - 2, sy - pipe_h - 3, 10, 6))
-                pygame.draw.rect(surface, (100, 100, 110), (bx, sy - pipe_h, 6, pipe_h), 1)
+    def _paint_back(self, art, w):
+        """Todo lo que está detrás del jugador: pretil y equipos, con un velo de bruma y sin tinta."""
+        H = 46
+        s = pygame.Surface((w, H), pygame.SRCALPHA)
+        look = art.look
+        wall = _tex_surf("block", (150, 142, 136), look, w, 13).convert()
+        _mul(wall, np.full((w, 13), 0.8, np.float32))
+        s.blit(wall, (0, H - 13))
+        pygame.draw.rect(s, (206, 196, 184), (0, H - 15, w, 3))
+        for dx, kind in self.details:
+            if kind == "tinaco":
+                pygame.draw.rect(s, (44, 46, 58), (dx, H - 38, 24, 28), border_radius=5)
+                pygame.draw.ellipse(s, (60, 62, 74), (dx + 1, H - 42, 22, 9))
+                for y in range(H - 32, H - 14, 6):
+                    pygame.draw.line(s, (30, 32, 42), (dx + 1, y), (dx + 22, y))
+                pygame.draw.rect(s, (132, 134, 150), (dx + 4, H - 36, 4, 23), border_radius=2)
+                pygame.draw.lines(s, (150, 118, 96), False, [(dx + 24, H - 18), (dx + 33, H - 18), (dx + 33, H - 4)], 3)
+            elif kind == "vent":
+                pygame.draw.rect(s, (168, 168, 172), (dx, H - 30, 26, 18), border_radius=2)
+                pygame.draw.circle(s, (84, 88, 98), (dx + 9, H - 21), 7)
+                pygame.draw.circle(s, (130, 134, 142), (dx + 9, H - 21), 7, 1)
+                for y in range(H - 27, H - 14, 3):
+                    pygame.draw.line(s, (112, 114, 122), (dx + 18, y), (dx + 24, y))
+            else:
+                pygame.draw.line(s, (142, 136, 134), (dx + 3, H - 6), (dx + 3, H - 26), 5)
+                pygame.draw.arc(s, (142, 136, 134), (dx + 1, H - 33, 16, 14), 0.2, math.pi, 5)
+        for x in range(6, w - 6, 27):                                       # varillas de la losa futura
+            if (x * 7 + self.rect.x) % 4 == 0:
+                pygame.draw.line(s, (122, 82, 64), (x, H - 15), (x + 1, H - 24), 2)
+        px, pa = pygame.surfarray.pixels3d(s), pygame.surfarray.pixels_alpha(s)
+        px[:] = px * 0.74 + art.haze * 0.26
+        del px, pa
+        return s.convert_alpha()
 
 
 class MetalGrate(Platform):
@@ -1135,38 +2071,22 @@ class MetalGrate(Platform):
     def __init__(self, x, y, w, h=12):
         super().__init__(x, y, w, h, SurfaceType.GRATE)
 
-    def draw(self, surface, camera):
-        sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
-        if sx > WIDTH + 50 or sx + self.rect.width < -50:
-            return
-        w, h = self.rect.width, self.rect.height
-        # Background (see-through feel)
-        bg = pygame.Surface((w, h), pygame.SRCALPHA)
-        bg.fill((40, 45, 50, 180))
-        surface.blit(bg, (sx, sy))
-        # Grid pattern
-        grid_color = (110, 115, 120)
-        spacing = 8
-        for gx in range(0, w, spacing):
-            pygame.draw.line(surface, grid_color, (sx + gx, sy), (sx + gx, sy + h), 1)
-        for gy in range(0, h, spacing):
-            pygame.draw.line(surface, grid_color, (sx, sy + gy), (sx + w, sy + gy), 1)
-        # Highlight dots at intersections
-        for gx in range(0, w, spacing):
-            for gy in range(0, h, spacing):
-                pygame.draw.circle(surface, (140, 145, 150), (sx + gx, sy + gy), 1)
-        # Edge frame with rivets
-        pygame.draw.rect(surface, (90, 95, 100), (sx, sy, w, h), 3)
-        # Corner rivets
-        for rx, ry in [(sx + 4, sy + 4), (sx + w - 4, sy + 4),
-                       (sx + 4, sy + h - 4), (sx + w - 4, sy + h - 4)]:
-            pygame.draw.circle(surface, (130, 135, 140), (rx, ry), 3)
-            pygame.draw.circle(surface, (80, 85, 90), (rx, ry), 3, 1)
-            pygame.draw.circle(surface, (160, 165, 170), (rx - 1, ry - 1), 1)
-        # Side rivets
-        for rx in range(int(sx) + 20, int(sx + w) - 10, 30):
-            pygame.draw.circle(surface, (120, 125, 130), (rx, sy + 3), 2)
-            pygame.draw.circle(surface, (120, 125, 130), (rx, sy + h - 3), 2)
+    def _paint(self, art):
+        w, h = self.rect.size
+        s = pygame.Surface((w, h), pygame.SRCALPHA)
+        s.fill((30, 32, 44, 236))
+        for x in range(-h, w, 8):                                           # rejilla en rombo
+            pygame.draw.line(s, (120, 130, 146), (x, h), (x + h, 0), 1)
+            pygame.draw.line(s, (84, 92, 108), (x, 0), (x + h, h), 1)
+        bar = _tex_surf("steel", (150, 158, 172), art.look, w, 7).convert()
+        s.blit(bar, (0, 0))
+        s.blit(bar, (0, h - 5))
+        for x in range(6, w - 4, 26):
+            pygame.draw.circle(s, INK, (x, h - 3), 2)
+        lt = tuple(int(c * 255 * 0.35 + 255 * 0.65) for c in art.look["light"])
+        pygame.draw.rect(s, INK, (0, 0, w, h), 2)
+        pygame.draw.rect(s, lt, (2, 2, w - 4, 3))
+        return [(_legs(self, art, (14, w - 14), 6), 0, h), (s.convert_alpha(), 0, 0)]
 
 
 class FiberCable:
@@ -1208,11 +2128,11 @@ class FiberCable:
         vy = self.angular_vel * self.cable_length * -math.sin(self.swing_angle)
         self.attached_player = None
         self.angular_vel = 0.0
-        return (vx * 0.15, vy * 0.15 - 3)
+        return (vx, vy - 3)  # conserva la inercia, con un brinquito
 
     def update(self):
         if self.attached_player is not None:
-            gravity_torque = GRAVITY * math.sin(self.swing_angle) / max(self.cable_length, 1)
+            gravity_torque = -GRAVITY * math.sin(self.swing_angle) / max(self.cable_length, 1)
             self.angular_vel += gravity_torque * 0.5
             self.angular_vel *= 0.995
             self.swing_angle += self.angular_vel
@@ -1227,18 +2147,29 @@ class FiberCable:
         sx2, sy2 = camera.world_to_screen(self.x2, self.y2)
         if max(sx1, sx2) < -50 or min(sx1, sx2) > WIDTH + 50:
             return
-        glow_val = int(128 + 80 * math.sin(self.glow_phase))
-        glow_color = (glow_val, int(glow_val * 0.6), 0)
-        pygame.draw.line(surface, glow_color, (sx1, sy1), (sx2, sy2), 5)
-        pygame.draw.line(surface, FIBER_CABLE, (sx1, sy1), (sx2, sy2), 3)
-        bright = (255, 220, 100)
-        pygame.draw.line(surface, bright, (sx1, sy1), (sx2, sy2), 1)
-        pygame.draw.circle(surface, (200, 130, 0), (sx1, sy1), 5)
-        pygame.draw.circle(surface, (200, 130, 0), (sx2, sy2), 5)
+        if getattr(self, "_spr", None) is None:
+            w, h = int(abs(self.x2 - self.x1)) + 24, int(abs(self.y2 - self.y1)) + 24
+            ox, oy = min(self.x1, self.x2) - 12, min(self.y1, self.y2) - 12
+            a, b = (self.x1 - ox, self.y1 - oy), (self.x2 - ox, self.y2 - oy)
+
+            def paint(s):
+                PEN._thick(s, (255, 150, 20), PEN._up(a), PEN._up(b), 6 * SS)
+                PEN._thick(s, (255, 226, 130), PEN._up((a[0], a[1] - 0.8)), PEN._up((b[0], b[1] - 0.8)), 1.6 * SS)
+                for p in (a, b):
+                    PEN.circle(s, (255, 176, 40), p, 6)
+                    PEN.circle(s, INK, p, 2.2)
+            self._spr = ink_sprite(paint, w, h)
+            self._halo = _glow(26, (90, 48, 6), 1.8)
+        surface.blit(self._spr, (min(sx1, sx2) - 12, min(sy1, sy2) - 12))
+        t = 0.5 if Motion.reduced else self.glow_phase * 0.22 % 1            # paquete de luz viajando
+        px, py = sx1 + (sx2 - sx1) * t, sy1 + (sy2 - sy1) * t
+        surface.blit(self._halo, (px - 26, py - 26), special_flags=pygame.BLEND_RGB_ADD)
+        pygame.draw.circle(surface, WHITE, (px, py), 3)
         if self.attached_player is not None:
             smx, smy = camera.world_to_screen(self.mid_x, self.mid_y)
             spx, spy = camera.world_to_screen(self.attached_player.x, self.attached_player.y)
-            pygame.draw.line(surface, (200, 200, 50), (smx, smy), (spx, spy), 2)
+            pygame.draw.line(surface, INK, (smx, smy), (spx, spy - 34), 5)
+            pygame.draw.line(surface, (255, 214, 96), (smx, smy), (spx, spy - 34), 2)
 
 
 class TelecomPole:
@@ -1264,27 +2195,25 @@ class TelecomPole:
         sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
         if sx > WIDTH + 50 or sx + self.rect.width < -50:
             return
-        pole_color = (120, 115, 105)
-        pole_highlight = (150, 145, 135)
-        pole_shadow = (90, 85, 75)
-        pygame.draw.rect(surface, pole_color, (sx, sy, self.rect.width, self.rect.height))
-        pygame.draw.rect(surface, pole_highlight, (sx, sy, self.rect.width // 3, self.rect.height))
-        pygame.draw.rect(surface, pole_shadow,
-                         (sx + self.rect.width * 2 // 3, sy, self.rect.width // 3, self.rect.height))
-        pygame.draw.rect(surface, (80, 75, 65), (sx, sy, self.rect.width, self.rect.height), 2)
-        bar_width = 60
-        for bar_y in self.crossbar_positions:
-            bsx, bsy = camera.world_to_screen(self.x - bar_width // 2, bar_y)
-            pygame.draw.rect(surface, (100, 95, 85), (bsx, bsy, bar_width, 6))
-            pygame.draw.rect(surface, (70, 65, 55), (bsx, bsy, bar_width, 6), 2)
-            for ins_x_off in [-bar_width // 2 + 5, bar_width // 2 - 5]:
-                ix = bsx + bar_width // 2 + ins_x_off
-                pygame.draw.circle(surface, (60, 120, 60), (ix, bsy - 2), 4)
-                pygame.draw.circle(surface, (40, 80, 40), (ix, bsy - 2), 4, 1)
-                pygame.draw.line(surface, (80, 80, 80), (ix, bsy + 4), (ix, bsy - 6), 1)
-        cap_sx, cap_sy = camera.world_to_screen(self.x - 4, self.rect.y - 8)
-        pygame.draw.polygon(surface, (90, 85, 75),
-                            [(cap_sx, cap_sy + 8), (cap_sx + 4, cap_sy), (cap_sx + 8, cap_sy + 8)])
+        art = CityArt.current()
+        if getattr(self, "_art", None) is not art:
+            self._art = art
+            h, cx = self.rect.height, 40
+
+            def paint(s):
+                PEN.polygon(s, (104, 78, 66), [(cx - 6, 16), (cx + 6, 16), (cx + 8, h + 12), (cx - 8, h + 12)])
+                PEN.polygon(s, (158, 126, 102), [(cx - 5, 16), (cx - 2, 16), (cx - 3, h + 12), (cx - 7, h + 12)])
+                for i, y in enumerate(range(30, h + 6, 14)):                # peldaños: aquí se trepa
+                    d = 1 if i % 2 else -1
+                    PEN._thick(s, (222, 226, 232), PEN._up((cx + d * 5, y)), PEN._up((cx + d * 13, y)), 2.4 * SS)
+                for by in self.crossbar_positions:
+                    y = by - self.rect.y + 12
+                    PEN.rect(s, (112, 84, 70), (cx - 31, y, 62, 6))
+                    for ix in (-26, -14, 14, 26):
+                        PEN.rect(s, (92, 176, 160), (cx + ix - 3, y - 7, 6, 7))
+                PEN.polygon(s, (120, 100, 88), [(cx - 8, 16), (cx, 6), (cx + 8, 16)])
+            self._spr = ink_sprite(paint, 80, h + 14, art.look["light"])
+        surface.blit(self._spr, (sx + self.rect.width // 2 - 40, sy - 12))
 
 
 class TowerStrut(Platform):
@@ -1293,8 +2222,8 @@ class TowerStrut(Platform):
     def __init__(self, x1, y1, x2, y2, thickness=16):
         min_x = min(x1, x2)
         min_y = min(y1, y2)
-        w = abs(x2 - x1) + thickness
-        h = abs(y2 - y1) + thickness
+        w = max(abs(x2 - x1), thickness)
+        h = max(abs(y2 - y1), thickness)
         super().__init__(min_x, min_y, w, h, SurfaceType.METAL)
         self.x1 = x1
         self.y1 = y1
@@ -1304,39 +2233,19 @@ class TowerStrut(Platform):
         self.angle = math.atan2(y2 - y1, x2 - x1)
         self.length = math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
 
-    def draw(self, surface, camera):
-        sx1, sy1 = camera.world_to_screen(self.x1, self.y1)
-        sx2, sy2 = camera.world_to_screen(self.x2, self.y2)
-        if max(sx1, sx2) < -100 or min(sx1, sx2) > WIDTH + 100:
-            return
-        perp_x = -math.sin(self.angle) * self.thickness / 2
-        perp_y = math.cos(self.angle) * self.thickness / 2
-        points = [
-            (sx1 + perp_x, sy1 + perp_y),
-            (sx1 - perp_x, sy1 - perp_y),
-            (sx2 - perp_x, sy2 - perp_y),
-            (sx2 + perp_x, sy2 + perp_y),
-        ]
-        beam_color = (110, 105, 95)
-        pygame.draw.polygon(surface, beam_color, [(int(px), int(py)) for px, py in points])
-        pygame.draw.polygon(surface, (80, 75, 65), [(int(px), int(py)) for px, py in points], 3)
-        num_crosses = max(2, int(self.length / 30))
-        for i in range(num_crosses):
-            frac = (i + 0.5) / num_crosses
-            cx = sx1 + (sx2 - sx1) * frac
-            cy = sy1 + (sy2 - sy1) * frac
-            cross_size = self.thickness * 0.4
-            c1 = (int(cx - cross_size * math.cos(self.angle) + perp_x * 0.6),
-                  int(cy - cross_size * math.sin(self.angle) + perp_y * 0.6))
-            c2 = (int(cx + cross_size * math.cos(self.angle) - perp_x * 0.6),
-                  int(cy + cross_size * math.sin(self.angle) - perp_y * 0.6))
-            c3 = (int(cx - cross_size * math.cos(self.angle) - perp_x * 0.6),
-                  int(cy - cross_size * math.sin(self.angle) - perp_y * 0.6))
-            c4 = (int(cx + cross_size * math.cos(self.angle) + perp_x * 0.6),
-                  int(cy + cross_size * math.sin(self.angle) + perp_y * 0.6))
-            cross_color = (70, 65, 55)
-            pygame.draw.line(surface, cross_color, c1, c2, 2)
-            pygame.draw.line(surface, cross_color, c3, c4, 2)
+    def _paint(self, art):
+        """Viga de celosía: cordones claros, alma oscura, para que el canto pisable mande."""
+        w, h = self.rect.size
+        s = _tex_surf("steel", (92, 96, 118), art.look, w, h).convert()
+        pygame.draw.rect(s, (40, 40, 60), (0, 5, w, h - 9))
+        n = max(2, w // 22)
+        for i in range(n):
+            a, b = i * w / n, (i + 1) * w / n
+            pygame.draw.aaline(s, (150, 156, 178), (a, 5), (b, h - 4))
+            pygame.draw.line(s, (150, 156, 178), (a, h - 4), (b, 5), 2)
+            pygame.draw.circle(s, (196, 200, 214), (int(a), h - 4), 2)
+        _edge(s, art)
+        return [(_legs(self, art, (w // 2,), 13), 0, h), (s, 0, 0)]
 
 
 class WetConcrete(Platform):
@@ -1352,47 +2261,36 @@ class WetConcrete(Platform):
             pw = random.randint(15, 40)
             self.puddles.append((px, pw))
 
-    def draw(self, surface, camera):
-        sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
-        if sx > WIDTH + 100 or sx + self.rect.width < -100:
-            return
-        w, h = self.rect.width, self.rect.height
-        # Wet concrete base (darker than dry)
-        wet_color = (130, 138, 155)
-        pygame.draw.rect(surface, wet_color, (sx, sy, w, h))
-        # Wet stain patches
-        rng = random.Random(self.rect.x * 3 + self.rect.y)
-        for _ in range(w // 30):
-            sx2 = sx + rng.randint(5, w - 5)
-            sy2 = sy + rng.randint(2, h - 2)
-            sr = rng.randint(4, 10)
-            stain = pygame.Surface((sr * 2, sr), pygame.SRCALPHA)
-            pygame.draw.ellipse(stain, (115, 125, 145, 60), (0, 0, sr * 2, sr))
-            surface.blit(stain, (sx2 - sr, sy2 - sr // 2))
-        # Wet sheen highlight along top
-        sheen = pygame.Surface((w, 3), pygame.SRCALPHA)
-        sheen.fill((200, 210, 230, 70))
-        surface.blit(sheen, (sx, sy))
-        # Edge
-        pygame.draw.rect(surface, (100, 108, 125), (sx, sy, w, h), 3)
-        # Puddles with ripples
+    def _paint(self, art):
+        """Mojado = filo frío y charcos que reflejan el cielo; el seco siempre tiene filo cálido."""
+        w, h = self.rect.size
+        s = _tex_surf("concrete", (92, 116, 156), art.look, w, h, 3).convert()
+        shine = np.clip(1.5 - np.arange(h, dtype=np.float32) / 7, 0.86, 1.5)
+        _mul(s, np.broadcast_to(shine[None, :], (w, h)))
+        rng = self._rng()
+        for _ in range(w // 16):                                            # escurrimientos
+            x, ln = rng.randint(4, w - 5), rng.randint(6, h - 6)
+            pygame.draw.line(s, (150, 186, 224), (x, 6), (x, 6 + ln), 1)
+            pygame.draw.circle(s, (206, 228, 246), (x, 6 + ln), 1)
+        _edge(s, art, (206, 236, 255))
         for px, pw in self.puddles:
-            puddle_x = sx + px
-            puddle_y = sy + 2
-            # Puddle base
-            puddle_surf = pygame.Surface((pw, 8), pygame.SRCALPHA)
-            pygame.draw.ellipse(puddle_surf, (90, 125, 175, 110), (0, 0, pw, 8))
-            surface.blit(puddle_surf, (puddle_x, puddle_y))
-            # Reflection highlight
-            pygame.draw.ellipse(surface, (160, 190, 230), (puddle_x + 4, puddle_y + 1, pw // 3, 4), 1)
-            # Rain ripple circles
-            ripple_phase = (pygame.time.get_ticks() / 500.0 + px) % 1.0
-            ripple_r = int(3 + ripple_phase * 6)
-            ripple_alpha = int(120 * (1.0 - ripple_phase))
-            ripple_surf = pygame.Surface((ripple_r * 2 + 2, ripple_r * 2 + 2), pygame.SRCALPHA)
-            pygame.draw.circle(ripple_surf, (180, 200, 240, ripple_alpha),
-                              (ripple_r + 1, ripple_r + 1), ripple_r, 1)
-            surface.blit(ripple_surf, (puddle_x + pw // 3 - ripple_r, puddle_y + 2 - ripple_r))
+            pygame.draw.ellipse(s, tuple(int(v) for v in art.haze), (px, 2, min(pw, w - px - 4), 7))
+            pygame.draw.ellipse(s, (240, 250, 255), (px + 3, 3, max(4, min(pw, w - px - 4) // 2), 3))
+        self._ring = [None] * 8
+        for i in range(8):
+            r = pygame.Surface((26, 10), pygame.SRCALPHA)
+            pygame.draw.ellipse(r, (236, 248, 255, 200 - i * 24), (12 - i * 1.6, 4 - i * 0.6, 2 + i * 3.2, 2 + i * 1.2), 1)
+            self._ring[i] = r
+        return [(_facade(self, art, max(60, WORLD_BOTTOM - self.rect.bottom)), 0, h), (s, 0, 0)]
+
+    def draw(self, surface, camera):
+        super().draw(surface, camera)
+        if getattr(self, "_ring", None) and not Motion.reduced:
+            sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
+            for px, pw in self.puddles:
+                if -40 < sx + px < WIDTH + 10:
+                    i = int((pygame.time.get_ticks() / 900.0 + px * 0.13) % 1.0 * 8)
+                    surface.blit(self._ring[i], (sx + px + pw // 3 - 13, sy))
 
 
 class AntennaMount(Platform):
@@ -1400,83 +2298,25 @@ class AntennaMount(Platform):
 
     def __init__(self, x, y, w=40, h=10):
         super().__init__(x, y, w, h, SurfaceType.ANTENNA)
-        self.active = True
-        self.installed = False
-        self.glow_phase = random.uniform(0, math.pi * 2)
 
-    def draw(self, surface, camera):
-        sx, sy = camera.world_to_screen(self.rect.x, self.rect.y)
-        if sx > WIDTH + 50 or sx + self.rect.width < -50:
-            return
-        w, h = self.rect.width, self.rect.height
-        # Mount platform
-        mount_color = (75, 85, 95)
-        pygame.draw.rect(surface, mount_color, (sx, sy, w, h))
-        # Metal texture lines
-        for tx in range(3, w - 3, 6):
-            pygame.draw.line(surface, (85, 95, 105), (sx + tx, sy + 2), (sx + tx, sy + h - 2), 1)
-        # Warning stripe
-        stripe_w = 4
-        for si in range(0, w, stripe_w * 2):
-            pygame.draw.rect(surface, (200, 180, 0), (sx + si, sy, stripe_w, 3))
-        # Bolts
-        bolt_positions = [(5, h // 2), (w - 5, h // 2), (w // 2, 4), (w // 2, h - 4)]
-        for bx, by in bolt_positions:
-            pygame.draw.circle(surface, (140, 145, 155), (sx + bx, sy + by), 3)
-            pygame.draw.circle(surface, (90, 95, 105), (sx + bx, sy + by), 3, 1)
-            pygame.draw.circle(surface, (170, 175, 185), (sx + bx - 1, sy + by - 1), 1)
-        # Cable stubs on sides
-        pygame.draw.line(surface, (60, 60, 60), (sx - 3, sy + h // 2), (sx + 2, sy + h // 2), 2)
-        pygame.draw.line(surface, (60, 60, 60), (sx + w - 2, sy + h // 2), (sx + w + 3, sy + h // 2), 2)
-        # Frame
-        pygame.draw.rect(surface, (55, 65, 75), (sx, sy, w, h), 2)
-
-        if self.active and not self.installed:
-            self.glow_phase += 0.08
-            glow_intensity = int(128 + 127 * math.sin(self.glow_phase))
-            indicator_color = (0, glow_intensity, int(glow_intensity * 0.6))
-            cx = sx + w // 2
-            cy = sy - 8
-            # Pulsing indicator
-            pygame.draw.circle(surface, indicator_color, (cx, cy), 6)
-            pygame.draw.circle(surface, (0, 255, 150), (cx, cy), 6, 1)
-            # Expanding rings
-            for ring in range(3):
-                ring_phase = (self.glow_phase + ring * 2.1) % 6.28
-                ring_size = int(10 + 6 * math.sin(ring_phase * 0.5))
-                ring_alpha = int(80 * max(0, math.sin(ring_phase * 0.5)))
-                if ring_alpha > 5:
-                    ring_surf = pygame.Surface((ring_size * 2 + 2, ring_size * 2 + 2), pygame.SRCALPHA)
-                    pygame.draw.circle(ring_surf, (0, 200, 100, ring_alpha),
-                                      (ring_size + 1, ring_size + 1), ring_size, 1)
-                    surface.blit(ring_surf, (cx - ring_size - 1, cy - ring_size - 1))
-            # "INSTALL" text hint
-            if int(self.glow_phase * 2) % 3 != 0:
-                hint_font = get_font(16)
-                hint = hint_font.render("E", True, (0, 255, 150))
-                surface.blit(hint, (cx - hint.get_width() // 2, cy - 20))
-        elif self.installed:
-            cx = sx + w // 2
-            cy = sy - 14
-            # Sector antenna panel
-            pygame.draw.rect(surface, (185, 185, 195), (cx - 5, sy - 28, 10, 28))
-            pygame.draw.rect(surface, (160, 160, 170), (cx - 5, sy - 28, 10, 28), 2)
-            # Panel face with slots
-            for slot_y in range(sy - 26, sy - 4, 5):
-                pygame.draw.line(surface, (140, 140, 150), (cx - 3, slot_y), (cx + 3, slot_y), 1)
-            # Top cap
-            pygame.draw.rect(surface, (170, 170, 180), (cx - 6, sy - 30, 12, 4))
-            # Signal indicator light
-            pygame.draw.circle(surface, SIGNAL_GOOD, (cx, sy - 32), 3)
-            pygame.draw.circle(surface, (0, 200, 80), (cx, sy - 32), 3, 1)
-            # Mounting bracket
-            pygame.draw.line(surface, (120, 120, 130), (cx - 5, sy - 10), (cx - 8, sy), 2)
-            pygame.draw.line(surface, (120, 120, 130), (cx + 5, sy - 10), (cx + 8, sy), 2)
+    def _paint(self, art):
+        w, h = self.rect.size
+        s = _tex_surf("steel", (104, 118, 142), art.look, w, h, 1).convert()
+        for x in range(-h, w, 16):                                          # franja de seguridad
+            pygame.draw.polygon(s, (232, 186, 44), [(x, h - 3), (x + 8, h - 3), (x + 14, h - 10), (x + 6, h - 10)])
+        pygame.draw.line(s, INK, (0, h - 11), (w, h - 11), 1)
+        for x in range(10, w - 4, 24):
+            pygame.draw.circle(s, (206, 212, 224), (x, 9), 2)
+        _edge(s, art)
+        return [(_legs(self, art, (w // 2,), 5), 0, h), (s, 0, 0)]
 
 
 # ============================================================
 # SECTION 7: CHARACTERS
 # ============================================================
+_VR = random.Random(3)   # azar de dibujo, separado del de juego
+
+
 class CharacterBase:
     """Base class for all playable characters."""
 
@@ -1522,11 +2362,28 @@ class CharacterBase:
             self.anim_frame = (self.anim_frame + 1) % 8
 
     def draw(self, surface, x, y, camera):
+        sx, sy = camera.world_to_screen(x, y)
+        surface.blit(self.sprite(), (sx - 40, sy - 83))                      # las botas pisan la losa
+
+    def sprite(self):
+        live = self.anim_state == AnimState.RUN or isinstance(self, MorXel)
+        key = ("char", CityArt.current().idx, self.name, self.anim_state, self.anim_frame if live else 0, self.facing_right)
+        return _cached(key, lambda: ink_sprite(self._paint, 80, 96, CityArt.current().look["light"]))
+
+    def _paint(self, s):
+        skin = self.colors.get("skin", self.colors.get("wireframe"))
+        PEN.rect(s, INK, (34, 45, 12, 9))                                   # cuello: antes la cabeza flotaba
+        PEN.rect(s, tuple(int(v * 0.8) for v in skin), (36, 45, 8, 9))
+        self._draw(s, 40, 72, _STILL)
+
+    def _draw(self, surface, x, y, camera):
         pass
 
 
 class Rico(CharacterBase):
     """Rico - The starter character. Sarcastic cable tech with fiber lasso."""
+
+    WHIP_REACH = 350  # px, 0.5 s de lazo a 15 px/frame alcanzan 450
 
     def __init__(self):
         super().__init__()
@@ -1571,7 +2428,7 @@ class Rico(CharacterBase):
             self.lasso_active = False
             self.lasso_target = None
 
-    def draw(self, surface, x, y, camera):
+    def _draw(self, surface, x, y, camera):
         sx, sy = camera.world_to_screen(x, y)
         f = 1 if self.facing_right else -1
         c = self.colors
@@ -1587,64 +2444,64 @@ class Rico(CharacterBase):
             bob = 2
         head_x = sx
         head_y = sy - 32 + bob
-        pygame.draw.circle(surface, c["skin"], (head_x, head_y), 10)
-        pygame.draw.circle(surface, outline, (head_x, head_y), 10, 2)
+        PEN.circle(surface, c["skin"], (head_x, head_y), 10)
+        PEN.circle(surface, outline, (head_x, head_y), 10, 2)
         hat_rect = pygame.Rect(head_x - 13, head_y - 14, 26, 10)
-        pygame.draw.ellipse(surface, c["hat"], hat_rect)
-        pygame.draw.arc(surface, c["hat"], (head_x - 12, head_y - 18, 24, 16), 0, math.pi, 0)
-        pygame.draw.ellipse(surface, c["hat"], (head_x - 10, head_y - 20, 20, 14))
-        pygame.draw.rect(surface, c["hat_band"], (head_x - 10, head_y - 10, 20, 3))
-        pygame.draw.ellipse(surface, outline, hat_rect, 2)
+        PEN.ellipse(surface, c["hat"], hat_rect)
+        PEN.arc(surface, c["hat"], (head_x - 12, head_y - 18, 24, 16), 0, math.pi, 0)
+        PEN.ellipse(surface, c["hat"], (head_x - 10, head_y - 20, 20, 14))
+        PEN.rect(surface, c["hat_band"], (head_x - 10, head_y - 10, 20, 3))
+        PEN.ellipse(surface, outline, hat_rect, 2)
         gx = head_x + f * 4
         gy = head_y - 1
-        pygame.draw.circle(surface, c["goggles"], (gx, gy), 5)
-        pygame.draw.circle(surface, c["goggle_rim"], (gx, gy), 5, 2)
-        pygame.draw.circle(surface, (50, 50, 60), (gx + f, gy), 2)
+        PEN.circle(surface, c["goggles"], (gx, gy), 5)
+        PEN.circle(surface, c["goggle_rim"], (gx, gy), 5, 2)
+        PEN.circle(surface, (50, 50, 60), (gx + f, gy), 2)
         eye_x = head_x + f * 5
         eye_y = head_y - 1
         mouth_y = head_y + 4
         if self.anim_state == AnimState.DEATH:
-            pygame.draw.line(surface, outline, (eye_x - 2, head_y - 2), (eye_x + 2, head_y + 2), 2)
-            pygame.draw.line(surface, outline, (eye_x - 2, head_y + 2), (eye_x + 2, head_y - 2), 2)
+            PEN.line(surface, outline, (eye_x - 2, head_y - 2), (eye_x + 2, head_y + 2), 2)
+            PEN.line(surface, outline, (eye_x - 2, head_y + 2), (eye_x + 2, head_y - 2), 2)
         if self.anim_state != AnimState.DEATH:
-            pygame.draw.line(surface, outline, (head_x + f * 2, mouth_y), (head_x + f * 6, mouth_y), 2)
+            PEN.line(surface, outline, (head_x + f * 2, mouth_y), (head_x + f * 6, mouth_y), 2)
         body_top = sy - 20 + bob
         body_bottom = sy - 4 + bob
         body_x = sx
-        pygame.draw.rect(surface, c["vest"], (body_x - 8, body_top, 16, body_bottom - body_top))
-        pygame.draw.rect(surface, outline, (body_x - 8, body_top, 16, body_bottom - body_top), 2)
+        PEN.rect(surface, c["vest"], (body_x - 8, body_top, 16, body_bottom - body_top))
+        PEN.rect(surface, outline, (body_x - 8, body_top, 16, body_bottom - body_top), 2)
         pocket_y = body_top + 8
-        pygame.draw.rect(surface, c["vest_pocket"], (body_x - 6 + (0 if f > 0 else 4), pocket_y, 5, 5))
-        pygame.draw.rect(surface, outline, (body_x - 6 + (0 if f > 0 else 4), pocket_y, 5, 5), 1)
+        PEN.rect(surface, c["vest_pocket"], (body_x - 6 + (0 if f > 0 else 4), pocket_y, 5, 5))
+        PEN.rect(surface, outline, (body_x - 6 + (0 if f > 0 else 4), pocket_y, 5, 5), 1)
         belt_y = body_bottom - 3
-        pygame.draw.rect(surface, c["belt"], (body_x - 9, belt_y, 18, 4))
-        pygame.draw.rect(surface, (200, 180, 50), (body_x - 1, belt_y, 3, 4))
+        PEN.rect(surface, c["belt"], (body_x - 9, belt_y, 18, 4))
+        PEN.rect(surface, (200, 180, 50), (body_x - 1, belt_y, 3, 4))
         tool_x = body_x + f * 9
-        pygame.draw.rect(surface, (100, 100, 110), (tool_x - 2, belt_y - 2, 4, 8))
+        PEN.rect(surface, (100, 100, 110), (tool_x - 2, belt_y - 2, 4, 8))
         arm_y = body_top + 3
         if self.anim_state == AnimState.INSTALL:
             arm_end_x = body_x + f * 18
             arm_end_y = arm_y - 5
-            pygame.draw.line(surface, c["skin"], (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 5)
-            pygame.draw.line(surface, outline, (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 2)
-            pygame.draw.circle(surface, c["skin"], (arm_end_x, arm_end_y), 3)
+            PEN.line(surface, c["skin"], (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 5)
+            PEN.line(surface, outline, (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 2)
+            PEN.circle(surface, c["skin"], (arm_end_x, arm_end_y), 3)
         elif self.anim_state == AnimState.CABLE_SWING:
             arm_end_x = body_x + f * 14
             arm_end_y = arm_y - 10
-            pygame.draw.line(surface, c["skin"], (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 5)
-            pygame.draw.line(surface, outline, (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 2)
+            PEN.line(surface, c["skin"], (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 5)
+            PEN.line(surface, outline, (body_x + f * 8, arm_y), (arm_end_x, arm_end_y), 2)
         else:
             arm_swing = math.sin(leg_phase) * 6 if self.anim_state == AnimState.RUN else 0
             arm_end_y_val = arm_y + 14 + int(arm_swing)
-            pygame.draw.line(surface, c["skin"], (body_x + f * 8, arm_y),
+            PEN.line(surface, c["skin"], (body_x + f * 8, arm_y),
                              (body_x + f * 10, arm_end_y_val), 5)
-            pygame.draw.line(surface, outline, (body_x + f * 8, arm_y),
+            PEN.line(surface, outline, (body_x + f * 8, arm_y),
                              (body_x + f * 10, arm_end_y_val), 2)
             back_arm_x = body_x - f * 8
             back_swing = -arm_swing
-            pygame.draw.line(surface, c["skin"], (back_arm_x, arm_y),
+            PEN.line(surface, c["skin"], (back_arm_x, arm_y),
                              (back_arm_x - f * 2, arm_y + 14 + int(back_swing)), 4)
-            pygame.draw.line(surface, outline, (back_arm_x, arm_y),
+            PEN.line(surface, outline, (back_arm_x, arm_y),
                              (back_arm_x - f * 2, arm_y + 14 + int(back_swing)), 2)
         hip_y = body_bottom + bob
         if self.anim_state == AnimState.RUN:
@@ -1652,39 +2509,33 @@ class Rico(CharacterBase):
             l2_swing = math.sin(leg_phase + math.pi) * 8
             foot1_x = body_x + int(l1_swing)
             foot2_x = body_x + int(l2_swing)
-            pygame.draw.line(surface, c["pants"], (body_x - 3, hip_y), (foot1_x - 3, hip_y + 14), 5)
-            pygame.draw.line(surface, c["pants"], (body_x + 3, hip_y), (foot2_x + 3, hip_y + 14), 5)
-            pygame.draw.line(surface, outline, (body_x - 3, hip_y), (foot1_x - 3, hip_y + 14), 2)
-            pygame.draw.line(surface, outline, (body_x + 3, hip_y), (foot2_x + 3, hip_y + 14), 2)
-            pygame.draw.rect(surface, c["boots"], (foot1_x - 6, hip_y + 12, 8, 5))
-            pygame.draw.rect(surface, c["boots"], (foot2_x, hip_y + 12, 8, 5))
+            PEN.line(surface, c["pants"], (body_x - 3, hip_y), (foot1_x - 3, hip_y + 14), 5)
+            PEN.line(surface, c["pants"], (body_x + 3, hip_y), (foot2_x + 3, hip_y + 14), 5)
+            PEN.line(surface, outline, (body_x - 3, hip_y), (foot1_x - 3, hip_y + 14), 2)
+            PEN.line(surface, outline, (body_x + 3, hip_y), (foot2_x + 3, hip_y + 14), 2)
+            PEN.rect(surface, c["boots"], (foot1_x - 6, hip_y + 12, 8, 5))
+            PEN.rect(surface, c["boots"], (foot2_x, hip_y + 12, 8, 5))
         elif self.anim_state == AnimState.JUMP:
-            pygame.draw.line(surface, c["pants"], (body_x - 4, hip_y), (body_x - 8, hip_y + 10), 5)
-            pygame.draw.line(surface, c["pants"], (body_x + 4, hip_y), (body_x + 8, hip_y + 10), 5)
-            pygame.draw.line(surface, outline, (body_x - 4, hip_y), (body_x - 8, hip_y + 10), 2)
-            pygame.draw.line(surface, outline, (body_x + 4, hip_y), (body_x + 8, hip_y + 10), 2)
-            pygame.draw.rect(surface, c["boots"], (body_x - 11, hip_y + 8, 8, 5))
-            pygame.draw.rect(surface, c["boots"], (body_x + 5, hip_y + 8, 8, 5))
+            PEN.line(surface, c["pants"], (body_x - 4, hip_y), (body_x - 8, hip_y + 10), 5)
+            PEN.line(surface, c["pants"], (body_x + 4, hip_y), (body_x + 8, hip_y + 10), 5)
+            PEN.line(surface, outline, (body_x - 4, hip_y), (body_x - 8, hip_y + 10), 2)
+            PEN.line(surface, outline, (body_x + 4, hip_y), (body_x + 8, hip_y + 10), 2)
+            PEN.rect(surface, c["boots"], (body_x - 11, hip_y + 8, 8, 5))
+            PEN.rect(surface, c["boots"], (body_x + 5, hip_y + 8, 8, 5))
         else:
-            pygame.draw.line(surface, c["pants"], (body_x - 3, hip_y), (body_x - 4, hip_y + 14), 5)
-            pygame.draw.line(surface, c["pants"], (body_x + 3, hip_y), (body_x + 4, hip_y + 14), 5)
-            pygame.draw.line(surface, outline, (body_x - 3, hip_y), (body_x - 4, hip_y + 14), 2)
-            pygame.draw.line(surface, outline, (body_x + 3, hip_y), (body_x + 4, hip_y + 14), 2)
-            pygame.draw.rect(surface, c["boots"], (body_x - 7, hip_y + 12, 8, 5))
-            pygame.draw.rect(surface, c["boots"], (body_x + 1, hip_y + 12, 8, 5))
-        if self.lasso_active:
-            lasso_range = 200 * (1.0 - self.special_duration / self.special_duration_max)
-            lx = sx + f * lasso_range
-            ly = sy - 20
-            pygame.draw.line(surface, FIBER_CABLE, (sx + f * 10, sy - 18), (int(lx), int(ly)), 3)
-            pygame.draw.circle(surface, (255, 200, 50), (int(lx), int(ly)), 6, 2)
+            PEN.line(surface, c["pants"], (body_x - 3, hip_y), (body_x - 4, hip_y + 14), 5)
+            PEN.line(surface, c["pants"], (body_x + 3, hip_y), (body_x + 4, hip_y + 14), 5)
+            PEN.line(surface, outline, (body_x - 3, hip_y), (body_x - 4, hip_y + 14), 2)
+            PEN.line(surface, outline, (body_x + 3, hip_y), (body_x + 4, hip_y + 14), 2)
+            PEN.rect(surface, c["boots"], (body_x - 7, hip_y + 12, 8, 5))
+            PEN.rect(surface, c["boots"], (body_x + 1, hip_y + 12, 8, 5))
 
     def draw_special_effect(self, surface, x, y, camera):
         if self.lasso_active:
             sx, sy = camera.world_to_screen(x, y)
             f = 1 if self.facing_right else -1
             progress = 1.0 - self.special_duration / self.special_duration_max
-            reach = 200 * progress
+            reach = self.WHIP_REACH * progress
             lx = sx + f * reach
             ly = sy - 20
             pygame.draw.line(surface, FIBER_CABLE, (sx + f * 10, sy - 18), (int(lx), int(ly)), 3)
@@ -1735,7 +2586,7 @@ class Vero(CharacterBase):
             self.scan_radius = min(self.scan_max_radius,
                                    self.scan_radius + self.scan_max_radius * dt * 2)
 
-    def draw(self, surface, x, y, camera):
+    def _draw(self, surface, x, y, camera):
         sx, sy = camera.world_to_screen(x, y)
         f = 1 if self.facing_right else -1
         c = self.colors
@@ -1747,84 +2598,84 @@ class Vero(CharacterBase):
             leg_phase = self.anim_frame * 0.8
         head_x = sx
         head_y = sy - 32 + bob
-        pygame.draw.circle(surface, c["skin"], (head_x, head_y), 10)
-        pygame.draw.circle(surface, outline, (head_x, head_y), 10, 2)
+        PEN.circle(surface, c["skin"], (head_x, head_y), 10)
+        PEN.circle(surface, outline, (head_x, head_y), 10, 2)
         tail_x = head_x - f * 8
-        pygame.draw.line(surface, c["hair"], (tail_x, head_y - 2), (tail_x - f * 6, head_y + 12), 4)
-        pygame.draw.line(surface, outline, (tail_x, head_y - 2), (tail_x - f * 6, head_y + 12), 2)
-        pygame.draw.arc(surface, c["hair"], (head_x - 10, head_y - 12, 20, 10), 0, math.pi, 3)
+        PEN.line(surface, c["hair"], (tail_x, head_y - 2), (tail_x - f * 6, head_y + 12), 4)
+        PEN.line(surface, outline, (tail_x, head_y - 2), (tail_x - f * 6, head_y + 12), 2)
+        PEN.arc(surface, c["hair"], (head_x - 10, head_y - 12, 20, 10), 0, math.pi, 3)
         hat_w = 24
         hat_h = 12
-        pygame.draw.ellipse(surface, c["hat"], (head_x - hat_w // 2, head_y - 16, hat_w, hat_h))
-        pygame.draw.ellipse(surface, c["hat"], (head_x - 10, head_y - 20, 20, 14))
-        pygame.draw.ellipse(surface, outline, (head_x - hat_w // 2, head_y - 16, hat_w, hat_h), 2)
+        PEN.ellipse(surface, c["hat"], (head_x - hat_w // 2, head_y - 16, hat_w, hat_h))
+        PEN.ellipse(surface, c["hat"], (head_x - 10, head_y - 20, 20, 14))
+        PEN.ellipse(surface, outline, (head_x - hat_w // 2, head_y - 16, hat_w, hat_h), 2)
         visor_pts = [(head_x + f * 8, head_y - 8), (head_x + f * 14, head_y - 6),
                      (head_x + f * 12, head_y - 4)]
-        pygame.draw.polygon(surface, c["hat_visor"], visor_pts)
+        PEN.polygon(surface, c["hat_visor"], visor_pts)
         gx = head_x + f * 3
         gy = head_y - 1
-        pygame.draw.rect(surface, c["glasses"], (gx - 6, gy - 3, 6, 6))
-        pygame.draw.rect(surface, c["glasses"], (gx + 1, gy - 3, 6, 6))
-        pygame.draw.rect(surface, c["glasses_rim"], (gx - 6, gy - 3, 6, 6), 1)
-        pygame.draw.rect(surface, c["glasses_rim"], (gx + 1, gy - 3, 6, 6), 1)
-        pygame.draw.line(surface, c["glasses_rim"], (gx, gy - 1), (gx + 1, gy - 1), 1)
-        pygame.draw.circle(surface, (40, 40, 50), (gx - 3, gy), 2)
-        pygame.draw.circle(surface, (40, 40, 50), (gx + 4, gy), 2)
+        PEN.rect(surface, c["glasses"], (gx - 6, gy - 3, 6, 6))
+        PEN.rect(surface, c["glasses"], (gx + 1, gy - 3, 6, 6))
+        PEN.rect(surface, c["glasses_rim"], (gx - 6, gy - 3, 6, 6), 1)
+        PEN.rect(surface, c["glasses_rim"], (gx + 1, gy - 3, 6, 6), 1)
+        PEN.line(surface, c["glasses_rim"], (gx, gy - 1), (gx + 1, gy - 1), 1)
+        PEN.circle(surface, (40, 40, 50), (gx - 3, gy), 2)
+        PEN.circle(surface, (40, 40, 50), (gx + 4, gy), 2)
         mouth_y = head_y + 4
         if self.anim_state == AnimState.IDLE:
-            pygame.draw.line(surface, outline, (head_x + f * 1, mouth_y),
+            PEN.line(surface, outline, (head_x + f * 1, mouth_y),
                              (head_x + f * 5, mouth_y + 1), 2)
         else:
-            pygame.draw.line(surface, outline, (head_x + f * 1, mouth_y),
+            PEN.line(surface, outline, (head_x + f * 1, mouth_y),
                              (head_x + f * 5, mouth_y), 2)
         body_top = sy - 20 + bob
         body_bottom = sy - 4 + bob
-        pygame.draw.rect(surface, c["vest"], (sx - 8, body_top, 16, body_bottom - body_top))
-        pygame.draw.rect(surface, outline, (sx - 8, body_top, 16, body_bottom - body_top), 2)
-        pygame.draw.line(surface, c["vest_detail"], (sx, body_top), (sx, body_bottom), 1)
+        PEN.rect(surface, c["vest"], (sx - 8, body_top, 16, body_bottom - body_top))
+        PEN.rect(surface, outline, (sx - 8, body_top, 16, body_bottom - body_top), 2)
+        PEN.line(surface, c["vest_detail"], (sx, body_top), (sx, body_bottom), 1)
         id_x = sx - f * 5
-        pygame.draw.rect(surface, (220, 220, 230), (id_x - 3, body_top + 3, 6, 8))
-        pygame.draw.rect(surface, outline, (id_x - 3, body_top + 3, 6, 8), 1)
+        PEN.rect(surface, (220, 220, 230), (id_x - 3, body_top + 3, 6, 8))
+        PEN.rect(surface, outline, (id_x - 3, body_top + 3, 6, 8), 1)
         arm_y = body_top + 3
         if self.anim_state == AnimState.IDLE:
             clip_x = sx + f * 14
             clip_y = arm_y + 2
-            pygame.draw.line(surface, c["skin"], (sx + f * 8, arm_y), (clip_x, clip_y), 5)
-            pygame.draw.line(surface, outline, (sx + f * 8, arm_y), (clip_x, clip_y), 2)
-            pygame.draw.rect(surface, (180, 160, 140), (clip_x - 2, clip_y - 6, 8, 10))
-            pygame.draw.rect(surface, outline, (clip_x - 2, clip_y - 6, 8, 10), 1)
+            PEN.line(surface, c["skin"], (sx + f * 8, arm_y), (clip_x, clip_y), 5)
+            PEN.line(surface, outline, (sx + f * 8, arm_y), (clip_x, clip_y), 2)
+            PEN.rect(surface, (180, 160, 140), (clip_x - 2, clip_y - 6, 8, 10))
+            PEN.rect(surface, outline, (clip_x - 2, clip_y - 6, 8, 10), 1)
             for ln in range(3):
-                pygame.draw.line(surface, (100, 100, 110), (clip_x, clip_y - 4 + ln * 3),
+                PEN.line(surface, (100, 100, 110), (clip_x, clip_y - 4 + ln * 3),
                                  (clip_x + 4, clip_y - 4 + ln * 3), 1)
         else:
             arm_swing = math.sin(leg_phase) * 6 if self.anim_state == AnimState.RUN else 0
-            pygame.draw.line(surface, c["skin"], (sx + f * 8, arm_y),
+            PEN.line(surface, c["skin"], (sx + f * 8, arm_y),
                              (sx + f * 10, arm_y + 14 + int(arm_swing)), 5)
-            pygame.draw.line(surface, outline, (sx + f * 8, arm_y),
+            PEN.line(surface, outline, (sx + f * 8, arm_y),
                              (sx + f * 10, arm_y + 14 + int(arm_swing)), 2)
         back_arm_y = arm_y
         back_swing = -math.sin(leg_phase) * 6 if self.anim_state == AnimState.RUN else 0
-        pygame.draw.line(surface, c["skin"], (sx - f * 8, back_arm_y),
+        PEN.line(surface, c["skin"], (sx - f * 8, back_arm_y),
                          (sx - f * 10, back_arm_y + 14 + int(back_swing)), 4)
-        pygame.draw.line(surface, outline, (sx - f * 8, back_arm_y),
+        PEN.line(surface, outline, (sx - f * 8, back_arm_y),
                          (sx - f * 10, back_arm_y + 14 + int(back_swing)), 2)
         hip_y = body_bottom + bob
         if self.anim_state == AnimState.RUN:
             l1 = math.sin(leg_phase) * 8
             l2 = math.sin(leg_phase + math.pi) * 8
-            pygame.draw.line(surface, c["pants"], (sx - 3, hip_y), (sx - 3 + int(l1), hip_y + 14), 5)
-            pygame.draw.line(surface, c["pants"], (sx + 3, hip_y), (sx + 3 + int(l2), hip_y + 14), 5)
-            pygame.draw.line(surface, outline, (sx - 3, hip_y), (sx - 3 + int(l1), hip_y + 14), 2)
-            pygame.draw.line(surface, outline, (sx + 3, hip_y), (sx + 3 + int(l2), hip_y + 14), 2)
-            pygame.draw.rect(surface, c["boots"], (sx - 6 + int(l1), hip_y + 12, 8, 5))
-            pygame.draw.rect(surface, c["boots"], (sx + int(l2), hip_y + 12, 8, 5))
+            PEN.line(surface, c["pants"], (sx - 3, hip_y), (sx - 3 + int(l1), hip_y + 14), 5)
+            PEN.line(surface, c["pants"], (sx + 3, hip_y), (sx + 3 + int(l2), hip_y + 14), 5)
+            PEN.line(surface, outline, (sx - 3, hip_y), (sx - 3 + int(l1), hip_y + 14), 2)
+            PEN.line(surface, outline, (sx + 3, hip_y), (sx + 3 + int(l2), hip_y + 14), 2)
+            PEN.rect(surface, c["boots"], (sx - 6 + int(l1), hip_y + 12, 8, 5))
+            PEN.rect(surface, c["boots"], (sx + int(l2), hip_y + 12, 8, 5))
         else:
-            pygame.draw.line(surface, c["pants"], (sx - 3, hip_y), (sx - 4, hip_y + 14), 5)
-            pygame.draw.line(surface, c["pants"], (sx + 3, hip_y), (sx + 4, hip_y + 14), 5)
-            pygame.draw.line(surface, outline, (sx - 3, hip_y), (sx - 4, hip_y + 14), 2)
-            pygame.draw.line(surface, outline, (sx + 3, hip_y), (sx + 4, hip_y + 14), 2)
-            pygame.draw.rect(surface, c["boots"], (sx - 7, hip_y + 12, 8, 5))
-            pygame.draw.rect(surface, c["boots"], (sx + 1, hip_y + 12, 8, 5))
+            PEN.line(surface, c["pants"], (sx - 3, hip_y), (sx - 4, hip_y + 14), 5)
+            PEN.line(surface, c["pants"], (sx + 3, hip_y), (sx + 4, hip_y + 14), 5)
+            PEN.line(surface, outline, (sx - 3, hip_y), (sx - 4, hip_y + 14), 2)
+            PEN.line(surface, outline, (sx + 3, hip_y), (sx + 4, hip_y + 14), 2)
+            PEN.rect(surface, c["boots"], (sx - 7, hip_y + 12, 8, 5))
+            PEN.rect(surface, c["boots"], (sx + 1, hip_y + 12, 8, 5))
 
     def draw_special_effect(self, surface, x, y, camera):
         if self.special_active and self.scan_radius > 5:
@@ -1838,7 +2689,7 @@ class Vero(CharacterBase):
 
 
 class DonAurelio(CharacterBase):
-    """Don Aurelio - Old-school veteran. Ghost relay ability. Rick Sanchez energy."""
+    """Don Aurelio - Old-school veteran. Ghost relay ability."""
 
     def __init__(self):
         super().__init__()
@@ -1853,6 +2704,7 @@ class DonAurelio(CharacterBase):
         self.ghost_x = 0.0
         self.ghost_y = 0.0
         self.ghost_placed = False
+        self.ghost_platform = None  # el pie de la antena fantasma es sólido mientras dura
         self.colors = {
             "hair": (180, 180, 190),
             "skin": (170, 140, 110),
@@ -1877,13 +2729,15 @@ class DonAurelio(CharacterBase):
     def place_ghost(self, x, y):
         self.ghost_x = x
         self.ghost_y = y
+        self.ghost_platform = Platform(int(x) - 40, math.ceil(y), 80, 10)
 
     def update_special(self, dt, **kwargs):
         super().update_special(dt)
         if not self.special_active:
             self.ghost_placed = False
+            self.ghost_platform = None
 
-    def draw(self, surface, x, y, camera):
+    def _draw(self, surface, x, y, camera):
         sx, sy = camera.world_to_screen(x, y)
         f = 1 if self.facing_right else -1
         c = self.colors
@@ -1895,70 +2749,70 @@ class DonAurelio(CharacterBase):
             leg_phase = self.anim_frame * 0.8
         head_x = sx
         head_y = sy - 32 + bob
-        pygame.draw.circle(surface, c["skin"], (head_x, head_y), 11)
-        pygame.draw.circle(surface, outline, (head_x, head_y), 11, 2)
+        PEN.circle(surface, c["skin"], (head_x, head_y), 11)
+        PEN.circle(surface, outline, (head_x, head_y), 11, 2)
         hair_pts = []
         for spike in range(7):
             angle = math.pi + spike * math.pi / 7
             bx = head_x + int(math.cos(angle) * 10)
             by = head_y + int(math.sin(angle) * 10)
-            tx = head_x + int(math.cos(angle + 0.15) * (16 + random.randint(-1, 1)))
-            ty = head_y + int(math.sin(angle + 0.15) * (16 + random.randint(-1, 1)))
-            pygame.draw.line(surface, c["hair"], (bx, by), (tx, ty), 3)
+            tx = head_x + int(math.cos(angle + 0.15) * (16 + _VR.randint(-1, 1)))
+            ty = head_y + int(math.sin(angle + 0.15) * (16 + _VR.randint(-1, 1)))
+            PEN.line(surface, c["hair"], (bx, by), (tx, ty), 3)
         eb_y = head_y - 5
-        pygame.draw.line(surface, c["eyebrows"], (head_x - 6, eb_y), (head_x - 1, eb_y - 3), 3)
-        pygame.draw.line(surface, c["eyebrows"], (head_x + 1, eb_y - 3), (head_x + 6, eb_y), 3)
+        PEN.line(surface, c["eyebrows"], (head_x - 6, eb_y), (head_x - 1, eb_y - 3), 3)
+        PEN.line(surface, c["eyebrows"], (head_x + 1, eb_y - 3), (head_x + 6, eb_y), 3)
         eye_y = head_y - 1
-        pygame.draw.circle(surface, (240, 240, 240), (head_x - 4, eye_y), 3)
-        pygame.draw.circle(surface, (240, 240, 240), (head_x + 4, eye_y), 3)
-        pygame.draw.circle(surface, (30, 30, 30), (head_x - 4 + f, eye_y), 2)
-        pygame.draw.circle(surface, (30, 30, 30), (head_x + 4 + f, eye_y), 2)
+        PEN.circle(surface, (240, 240, 240), (head_x - 4, eye_y), 3)
+        PEN.circle(surface, (240, 240, 240), (head_x + 4, eye_y), 3)
+        PEN.circle(surface, (30, 30, 30), (head_x - 4 + f, eye_y), 2)
+        PEN.circle(surface, (30, 30, 30), (head_x + 4 + f, eye_y), 2)
         mouth_y = head_y + 5
         if self.anim_state == AnimState.IDLE:
-            pygame.draw.arc(surface, outline, (head_x - 4, mouth_y - 2, 8, 6), math.pi, 2 * math.pi, 2)
+            PEN.arc(surface, outline, (head_x - 4, mouth_y - 2, 8, 6), math.pi, 2 * math.pi, 2)
         else:
-            pygame.draw.line(surface, outline, (head_x - 3, mouth_y), (head_x + 3, mouth_y), 2)
+            PEN.line(surface, outline, (head_x - 3, mouth_y), (head_x + 3, mouth_y), 2)
         body_top = sy - 20 + bob
         body_bottom = sy - 2 + bob
         bh = body_bottom - body_top
-        pygame.draw.rect(surface, c["shirt"], (sx - 10, body_top, 20, bh))
-        pygame.draw.rect(surface, outline, (sx - 10, body_top, 20, bh), 2)
+        PEN.rect(surface, c["shirt"], (sx - 10, body_top, 20, bh))
+        PEN.rect(surface, outline, (sx - 10, body_top, 20, bh), 2)
         for btn_i in range(3):
             btn_y = body_top + 4 + btn_i * 5
-            pygame.draw.circle(surface, c["shirt_button"], (sx, btn_y), 2)
-        pygame.draw.rect(surface, c["belt"], (sx - 11, body_bottom - 4, 22, 5))
-        pygame.draw.rect(surface, outline, (sx - 11, body_bottom - 4, 22, 5), 1)
+            PEN.circle(surface, c["shirt_button"], (sx, btn_y), 2)
+        PEN.rect(surface, c["belt"], (sx - 11, body_bottom - 4, 22, 5))
+        PEN.rect(surface, outline, (sx - 11, body_bottom - 4, 22, 5), 1)
         for gadget in range(3):
             gx_off = -8 + gadget * 7
-            pygame.draw.rect(surface, (100, 100, 110), (sx + gx_off, body_bottom - 8, 5, 6))
-            pygame.draw.rect(surface, (80, 80, 90), (sx + gx_off, body_bottom - 8, 5, 6), 1)
+            PEN.rect(surface, (100, 100, 110), (sx + gx_off, body_bottom - 8, 5, 6))
+            PEN.rect(surface, (80, 80, 90), (sx + gx_off, body_bottom - 8, 5, 6), 1)
         arm_y = body_top + 3
         arm_swing = math.sin(leg_phase) * 6 if self.anim_state == AnimState.RUN else 0
-        pygame.draw.line(surface, c["skin"], (sx + f * 10, arm_y),
+        PEN.line(surface, c["skin"], (sx + f * 10, arm_y),
                          (sx + f * 12, arm_y + 16 + int(arm_swing)), 5)
-        pygame.draw.line(surface, outline, (sx + f * 10, arm_y),
+        PEN.line(surface, outline, (sx + f * 10, arm_y),
                          (sx + f * 12, arm_y + 16 + int(arm_swing)), 2)
-        pygame.draw.line(surface, c["skin"], (sx - f * 10, arm_y),
+        PEN.line(surface, c["skin"], (sx - f * 10, arm_y),
                          (sx - f * 12, arm_y + 16 - int(arm_swing)), 4)
-        pygame.draw.line(surface, outline, (sx - f * 10, arm_y),
+        PEN.line(surface, outline, (sx - f * 10, arm_y),
                          (sx - f * 12, arm_y + 16 - int(arm_swing)), 2)
         hip_y = body_bottom + bob
         if self.anim_state == AnimState.RUN:
             l1 = math.sin(leg_phase) * 7
             l2 = math.sin(leg_phase + math.pi) * 7
-            pygame.draw.line(surface, c["pants"], (sx - 4, hip_y), (sx - 4 + int(l1), hip_y + 14), 6)
-            pygame.draw.line(surface, c["pants"], (sx + 4, hip_y), (sx + 4 + int(l2), hip_y + 14), 6)
-            pygame.draw.line(surface, outline, (sx - 4, hip_y), (sx - 4 + int(l1), hip_y + 14), 2)
-            pygame.draw.line(surface, outline, (sx + 4, hip_y), (sx + 4 + int(l2), hip_y + 14), 2)
-            pygame.draw.rect(surface, c["shoes"], (sx - 7 + int(l1), hip_y + 12, 9, 5))
-            pygame.draw.rect(surface, c["shoes"], (sx + 1 + int(l2), hip_y + 12, 9, 5))
+            PEN.line(surface, c["pants"], (sx - 4, hip_y), (sx - 4 + int(l1), hip_y + 14), 6)
+            PEN.line(surface, c["pants"], (sx + 4, hip_y), (sx + 4 + int(l2), hip_y + 14), 6)
+            PEN.line(surface, outline, (sx - 4, hip_y), (sx - 4 + int(l1), hip_y + 14), 2)
+            PEN.line(surface, outline, (sx + 4, hip_y), (sx + 4 + int(l2), hip_y + 14), 2)
+            PEN.rect(surface, c["shoes"], (sx - 7 + int(l1), hip_y + 12, 9, 5))
+            PEN.rect(surface, c["shoes"], (sx + 1 + int(l2), hip_y + 12, 9, 5))
         else:
-            pygame.draw.line(surface, c["pants"], (sx - 4, hip_y), (sx - 5, hip_y + 14), 6)
-            pygame.draw.line(surface, c["pants"], (sx + 4, hip_y), (sx + 5, hip_y + 14), 6)
-            pygame.draw.line(surface, outline, (sx - 4, hip_y), (sx - 5, hip_y + 14), 2)
-            pygame.draw.line(surface, outline, (sx + 4, hip_y), (sx + 5, hip_y + 14), 2)
-            pygame.draw.rect(surface, c["shoes"], (sx - 8, hip_y + 12, 9, 5))
-            pygame.draw.rect(surface, c["shoes"], (sx + 2, hip_y + 12, 9, 5))
+            PEN.line(surface, c["pants"], (sx - 4, hip_y), (sx - 5, hip_y + 14), 6)
+            PEN.line(surface, c["pants"], (sx + 4, hip_y), (sx + 5, hip_y + 14), 6)
+            PEN.line(surface, outline, (sx - 4, hip_y), (sx - 5, hip_y + 14), 2)
+            PEN.line(surface, outline, (sx + 4, hip_y), (sx + 5, hip_y + 14), 2)
+            PEN.rect(surface, c["shoes"], (sx - 8, hip_y + 12, 9, 5))
+            PEN.rect(surface, c["shoes"], (sx + 2, hip_y + 12, 9, 5))
 
     def draw_special_effect(self, surface, x, y, camera):
         if self.ghost_placed and self.special_active:
@@ -2012,12 +2866,12 @@ class MorXel(CharacterBase):
             return True
         return False
 
-    def draw(self, surface, x, y, camera):
+    def _draw(self, surface, x, y, camera):
         sx, sy = camera.world_to_screen(x, y)
         self.frame_count += 1
         f = 1 if self.facing_right else -1
-        glitch_r = random.randint(-2, 2) if self.frame_count % 3 == 0 else 0
-        glitch_g = random.randint(-2, 2) if self.frame_count % 5 == 0 else 0
+        glitch_r = _VR.randint(-2, 2) if self.frame_count % 3 == 0 else 0
+        glitch_g = _VR.randint(-2, 2) if self.frame_count % 5 == 0 else 0
         bob = 0
         leg_phase = 0
         if self.anim_state == AnimState.RUN:
@@ -2026,87 +2880,89 @@ class MorXel(CharacterBase):
         head_x = sx
         head_y = sy - 32 + bob
         c = self.colors
-        pygame.draw.circle(surface, c["primary_r"], (head_x + glitch_r, head_y), 10)
-        pygame.draw.circle(surface, c["primary_g"], (head_x + glitch_g, head_y + 1), 9)
-        pygame.draw.circle(surface, c["primary_b"], (head_x, head_y - 1), 9)
-        pygame.draw.circle(surface, c["wireframe"], (head_x, head_y), 10, 2)
+        PEN.circle(surface, c["primary_r"], (head_x + glitch_r, head_y), 10)
+        PEN.circle(surface, c["primary_g"], (head_x + glitch_g, head_y + 1), 9)
+        PEN.circle(surface, c["primary_b"], (head_x, head_y - 1), 9)
+        PEN.circle(surface, c["wireframe"], (head_x, head_y), 10, 2)
         for wire_a in range(0, 360, 45):
             rad = math.radians(wire_a)
             wx1 = head_x + int(math.cos(rad) * 8)
             wy1 = head_y + int(math.sin(rad) * 8)
             wx2 = head_x + int(math.cos(rad + 0.5) * 10)
             wy2 = head_y + int(math.sin(rad + 0.5) * 10)
-            pygame.draw.line(surface, c["wireframe"], (wx1, wy1), (wx2, wy2), 1)
+            PEN.line(surface, c["wireframe"], (wx1, wy1), (wx2, wy2), 1)
         hat_color = c["wireframe"]
-        pygame.draw.lines(surface, hat_color, False, [
+        PEN.lines(surface, hat_color, False, [
             (head_x - 12, head_y - 8),
             (head_x - 8, head_y - 16),
             (head_x, head_y - 18),
             (head_x + 8, head_y - 16),
             (head_x + 12, head_y - 8),
         ], 2)
-        pygame.draw.line(surface, hat_color, (head_x - 8, head_y - 16), (head_x + 8, head_y - 16), 1)
-        pygame.draw.line(surface, hat_color, (head_x - 4, head_y - 17), (head_x + 4, head_y - 17), 1)
+        PEN.line(surface, hat_color, (head_x - 8, head_y - 16), (head_x + 8, head_y - 16), 1)
+        PEN.line(surface, hat_color, (head_x - 4, head_y - 17), (head_x + 4, head_y - 17), 1)
         eye_color_1 = (255, 0, 0) if self.frame_count % 10 < 5 else (0, 255, 0)
         eye_color_2 = (0, 0, 255) if self.frame_count % 8 < 4 else (255, 255, 0)
-        pygame.draw.rect(surface, eye_color_1, (head_x - 6, head_y - 3, 4, 4))
-        pygame.draw.rect(surface, eye_color_2, (head_x + 2, head_y - 3, 4, 4))
+        PEN.rect(surface, eye_color_1, (head_x - 6, head_y - 3, 4, 4))
+        PEN.rect(surface, eye_color_2, (head_x + 2, head_y - 3, 4, 4))
         if self.frame_count % 15 < 3:
-            pygame.draw.line(surface, c["pixel"], (head_x - 3, head_y + 4), (head_x + 3, head_y + 4), 2)
+            PEN.line(surface, c["pixel"], (head_x - 3, head_y + 4), (head_x + 3, head_y + 4), 2)
         body_top = sy - 20 + bob
         body_bottom = sy - 2 + bob
         bh = body_bottom - body_top
-        body_color = random.choice([c["primary_r"], c["primary_g"], c["primary_b"]])
-        pygame.draw.rect(surface, body_color, (sx - 8, body_top, 16, bh))
-        pygame.draw.rect(surface, c["wireframe"], (sx - 8, body_top, 16, bh), 2)
+        body_color = _VR.choice([c["primary_r"], c["primary_g"], c["primary_b"]])
+        PEN.rect(surface, body_color, (sx - 8, body_top, 16, bh))
+        PEN.rect(surface, c["wireframe"], (sx - 8, body_top, 16, bh), 2)
         for gy_off in range(0, bh, 4):
-            if random.random() < 0.3:
-                seg_x = sx - 8 + random.randint(0, 12)
-                seg_w = random.randint(2, 4)
-                pygame.draw.rect(surface, c["pixel"], (seg_x, body_top + gy_off, seg_w, 2))
+            if _VR.random() < 0.3:
+                seg_x = sx - 8 + _VR.randint(0, 12)
+                seg_w = _VR.randint(2, 4)
+                PEN.rect(surface, c["pixel"], (seg_x, body_top + gy_off, seg_w, 2))
         arm_y = body_top + 3
         arm_color = c["wireframe"]
         arm_swing = math.sin(leg_phase) * 6 if self.anim_state == AnimState.RUN else 0
-        pygame.draw.line(surface, arm_color, (sx + f * 8, arm_y),
+        PEN.line(surface, arm_color, (sx + f * 8, arm_y),
                          (sx + f * 12, arm_y + 14 + int(arm_swing)), 3)
-        pygame.draw.line(surface, arm_color, (sx - f * 8, arm_y),
+        PEN.line(surface, arm_color, (sx - f * 8, arm_y),
                          (sx - f * 12, arm_y + 14 - int(arm_swing)), 3)
-        if random.random() < 0.2:
-            px = sx + random.randint(-10, 10)
-            py = sy + random.randint(-35, 15)
-            psize = random.randint(2, 4)
-            pygame.draw.rect(surface, random.choice([c["primary_r"], c["primary_g"], c["primary_b"]]),
+        if _VR.random() < 0.2:
+            px = sx + _VR.randint(-10, 10)
+            py = sy + _VR.randint(-35, 15)
+            psize = _VR.randint(2, 4)
+            PEN.rect(surface, _VR.choice([c["primary_r"], c["primary_g"], c["primary_b"]]),
                              (px, py, psize, psize))
         hip_y = body_bottom + bob
         leg_color = c["wireframe"]
         if self.anim_state == AnimState.RUN:
             l1 = math.sin(leg_phase) * 8
             l2 = math.sin(leg_phase + math.pi) * 8
-            pygame.draw.line(surface, leg_color, (sx - 3, hip_y), (sx - 3 + int(l1), hip_y + 14), 3)
-            pygame.draw.line(surface, leg_color, (sx + 3, hip_y), (sx + 3 + int(l2), hip_y + 14), 3)
-            foot_col = random.choice([c["primary_r"], c["primary_g"], c["primary_b"]])
-            pygame.draw.rect(surface, foot_col, (sx - 6 + int(l1), hip_y + 12, 8, 5))
-            pygame.draw.rect(surface, foot_col, (sx + int(l2), hip_y + 12, 8, 5))
+            PEN.line(surface, leg_color, (sx - 3, hip_y), (sx - 3 + int(l1), hip_y + 14), 3)
+            PEN.line(surface, leg_color, (sx + 3, hip_y), (sx + 3 + int(l2), hip_y + 14), 3)
+            foot_col = _VR.choice([c["primary_r"], c["primary_g"], c["primary_b"]])
+            PEN.rect(surface, foot_col, (sx - 6 + int(l1), hip_y + 12, 8, 5))
+            PEN.rect(surface, foot_col, (sx + int(l2), hip_y + 12, 8, 5))
         else:
-            pygame.draw.line(surface, leg_color, (sx - 3, hip_y), (sx - 4, hip_y + 14), 3)
-            pygame.draw.line(surface, leg_color, (sx + 3, hip_y), (sx + 4, hip_y + 14), 3)
-            pygame.draw.rect(surface, c["wireframe"], (sx - 7, hip_y + 12, 8, 5))
-            pygame.draw.rect(surface, c["wireframe"], (sx + 1, hip_y + 12, 8, 5))
+            PEN.line(surface, leg_color, (sx - 3, hip_y), (sx - 4, hip_y + 14), 3)
+            PEN.line(surface, leg_color, (sx + 3, hip_y), (sx + 4, hip_y + 14), 3)
+            PEN.rect(surface, c["wireframe"], (sx - 7, hip_y + 12, 8, 5))
+            PEN.rect(surface, c["wireframe"], (sx + 1, hip_y + 12, 8, 5))
 
     def draw_special_effect(self, surface, x, y, camera):
-        if self.special_active:
+        if self.special_active and Motion.reduced:
+            pygame.draw.rect(surface, self.colors["wireframe"], (0, HUD.STRIP_H, WIDTH, HEIGHT - HUD.STRIP_H), 6)
+        elif self.special_active:
             glitch_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            num_glitches = random.randint(3, 8)
+            num_glitches = _VR.randint(3, 8)
             for _ in range(num_glitches):
-                gy = random.randint(0, HEIGHT)
-                gh = random.randint(2, 20)
-                gx_shift = random.randint(-30, 30)
-                color = random.choice([(255, 0, 0, 40), (0, 255, 0, 40), (0, 0, 255, 40)])
+                gy = _VR.randint(0, HEIGHT)
+                gh = _VR.randint(2, 20)
+                gx_shift = _VR.randint(-30, 30)
+                color = _VR.choice([(255, 0, 0, 40), (0, 255, 0, 40), (0, 0, 255, 40)])
                 pygame.draw.rect(glitch_surf, color, (gx_shift, gy, WIDTH, gh))
-            for _ in range(random.randint(5, 15)):
-                px = random.randint(0, WIDTH)
-                py = random.randint(0, HEIGHT)
-                ps = random.randint(2, 8)
+            for _ in range(_VR.randint(5, 15)):
+                px = _VR.randint(0, WIDTH)
+                py = _VR.randint(0, HEIGHT)
+                ps = _VR.randint(2, 8)
                 pygame.draw.rect(glitch_surf, (255, 255, 255, 60), (px, py, ps, ps))
             surface.blit(glitch_surf, (0, 0))
 
@@ -2165,10 +3021,11 @@ class Player:
         self.footstep_timer = 0
         self.combo_count = 0
         self.combo_timer = 0
+        self.speed_mult = 1.0
 
     def get_rect(self):
-        return pygame.Rect(int(self.x - self.width // 2), int(self.y - self.height),
-                           self.width, self.height)
+        return pygame.Rect(int(self.x - self.width // 2), math.ceil(self.y) - self.height,
+                           self.width, self.height)  # ceil: medio píxel de caída ya toca el suelo
 
     def get_feet_rect(self):
         return pygame.Rect(int(self.x - self.width // 2), int(self.y - 4),
@@ -2189,6 +3046,8 @@ class Player:
             self.die()
 
     def die(self):
+        if not self.alive:
+            return
         self.alive = False
         self.lives -= 1
         self.character.anim_state = AnimState.DEATH
@@ -2210,6 +3069,7 @@ class Player:
             self.swinging = False
             self.current_cable = None
             self.current_pole = None
+            self.character.lasso_target = None
             self.character.anim_state = AnimState.IDLE
             self.anim_state = AnimState.IDLE
 
@@ -2228,6 +3088,7 @@ class Player:
             move_speed = SPRINT_SPEED
         else:
             self.sprinting = False
+        move_speed *= self.speed_mult
         accel = move_speed if self.on_ground else move_speed * AIR_CONTROL
         if keys[pygame.K_LEFT] or keys[pygame.K_a]:
             self.vx -= accel * 0.6
@@ -2242,8 +3103,7 @@ class Player:
                 self.vx *= 0.7  # snappier ground stop
             else:
                 self.vx *= 0.92  # less air drag
-        max_speed = SPRINT_SPEED if self.sprinting else move_speed
-        self.vx = max(-max_speed, min(max_speed, self.vx))
+        self.vx = max(-move_speed, min(move_speed, self.vx))
         if keys[pygame.K_SPACE] or keys[pygame.K_UP] or keys[pygame.K_w]:
             self.jump_buffer_timer = JUMP_BUFFER
 
@@ -2254,10 +3114,28 @@ class Player:
             self._try_jump()
         if key == pygame.K_e:
             self._try_grab(cables, poles)
-        if key == pygame.K_q:
-            self.character.activate_special()
-            if self.character.special_name == "SENAL_FANTASMA" and self.character.ghost_placed:
-                self.character.place_ghost(self.x, self.y)
+
+    def whip_to_pole(self, poles):
+        """Cable Whip: jala al jugador hacia el poste más cercano al frente."""
+        side = 1 if self.facing_right else -1
+        near = [p for p in poles if 0 <= (p.x - self.x) * side <= self.character.WHIP_REACH
+                and p.rect.top - 100 < self.y < p.rect.bottom + 100]
+        if not near or self.climbing or self.swinging:
+            return False
+        self.character.lasso_target = min(near, key=lambda p: abs(p.x - self.x))
+        return True
+
+    def _update_whip(self, pole):
+        ty = max(pole.rect.top + self.height, min(pole.rect.bottom, self.y))
+        dx, dy = pole.x - self.x, ty - self.y
+        frac = min(1.0, 15 / max(1.0, math.hypot(dx, dy)))
+        self.x += dx * frac
+        self.y += dy * frac
+        self.vx = self.vy = 0
+        if frac == 1.0:
+            self.character.lasso_target = None
+            self.climbing = True
+            self.current_pole = pole
 
     def _try_jump(self):
         if self.climbing:
@@ -2305,6 +3183,8 @@ class Player:
                 cable.attach(self)
                 self.current_cable = cable
                 self.swinging = True
+                self.vx = 0
+                self.vy = 0
                 self.on_ground = False
                 return
         for pole in poles:
@@ -2329,8 +3209,9 @@ class Player:
             self.y = max(pole_top + self.height, min(pole_bottom, self.y))
 
     def _handle_swing_input(self, keys):
-        if self.current_cable:
-            swing_force = 0.02
+        # Solo se toma impulso en la parte baja del arco: así no se da la vuelta al cable
+        if self.current_cable and abs(self.current_cable.swing_angle) < math.pi / 4:
+            swing_force = 0.002  # menor que la gravedad: balancearse, no girar como hélice
             if keys[pygame.K_LEFT] or keys[pygame.K_a]:
                 self.current_cable.angular_vel -= swing_force
             if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
@@ -2351,8 +3232,11 @@ class Player:
             self.combo_timer -= dt
             if self.combo_timer <= 0:
                 self.combo_count = 0
-        self.character.update_special(dt / FPS)
-        self.character.update_animation(dt / FPS)
+        self.character.update_special(dt)
+        self.character.update_animation(dt)
+        if getattr(self.character, 'lasso_target', None):
+            self._update_whip(self.character.lasso_target)
+            return
         if self.climbing:
             self._update_climb_state()
             return
@@ -2397,6 +3281,9 @@ class Player:
 
     def _resolve_collisions_axis(self, platforms, axis):
         # Resuelve colisiones eje por eje. axis='x' después de mover X, axis='y' después de mover Y.
+        # Un aterrizaje nunca penetra más de esto; si se soltó de un cable dentro de una
+        # plataforma, sale en varios frames en vez de saltar de golpe
+        max_push = MAX_FALL + 1
         player_rect = self.get_rect()
         for plat in platforms:
             if isinstance(plat, FiberCable) or isinstance(plat, TelecomPole):
@@ -2405,14 +3292,18 @@ class Player:
             if not player_rect.colliderect(prect):
                 continue
             if axis == 'x':
-                if self.vx > 0:
+                pen_left = player_rect.right - prect.left
+                pen_right = prect.right - player_rect.left
+                if min(pen_left, pen_right) > abs(self.vx) + 1:
+                    continue  # ya estaba dentro (p. ej. al soltar un cable): lo saca el eje Y
+                if pen_left < pen_right:
                     self.x = prect.left - self.width // 2
                     self.vx = 0
                     if not self.on_ground and self.vy > 0:
                         self.on_wall = True
                         self.wall_dir = 1
                         self.vy = min(self.vy, WALL_SLIDE_SPEED)
-                elif self.vx < 0:
+                else:
                     self.x = prect.right + self.width // 2
                     self.vx = 0
                     if not self.on_ground and self.vy > 0:
@@ -2420,16 +3311,16 @@ class Player:
                         self.wall_dir = -1
                         self.vy = min(self.vy, WALL_SLIDE_SPEED)
             else:  # axis == 'y'
-                if self.vy >= 0:
+                if player_rect.bottom - prect.top < prect.bottom - player_rect.top:
                     # Aterrizando sobre el platform
-                    self.y = prect.top
+                    self.y = max(prect.top, self.y - max_push)
                     self.vy = 0
                     self.on_ground = True
                     friction = plat.friction if hasattr(plat, 'friction') else 1.0
                     self.vx *= friction
                 else:
                     # Golpe de cabeza: top del jugador = bottom del platform → y = bottom + height
-                    self.y = prect.bottom + self.height
+                    self.y = min(prect.bottom + self.height, self.y + max_push)
                     self.vy = 0
             player_rect = self.get_rect()
 
@@ -2472,12 +3363,16 @@ class Player:
         if self.invincible_timer > 0 and (self.invincible_timer // 4) % 2 == 0:
             return
         sx, sy = camera.world_to_screen(self.x, self.y)
-        shadow_w = 16
-        shadow_h = 6
-        shadow_surf = pygame.Surface((shadow_w * 2, shadow_h * 2), pygame.SRCALPHA)
-        pygame.draw.ellipse(shadow_surf, (0, 0, 0, 50), (0, 0, shadow_w * 2, shadow_h * 2))
-        surface.blit(shadow_surf, (sx - shadow_w, sy - shadow_h // 2))
-        self.character.draw(surface, self.x, self.y, camera)
+        if self.on_ground:
+            surface.blit(_cached(("shadow",), _soft_shadow), (sx - 20, sy - 4))
+        squash = getattr(self, "squash", 0)
+        if squash > 0 and not Motion.reduced:                               # aplastarse al caer: solo el dibujo
+            spr = self.character.sprite()
+            k = squash / 8 * 0.22
+            w, h = int(80 * (1 + k)), int(96 * (1 - k))
+            surface.blit(pygame.transform.scale(spr, (w, h)), (sx - w // 2, sy - 83 + int(85 * k)))
+        else:
+            self.character.draw(surface, self.x, self.y, camera)
         if hasattr(self.character, 'draw_special_effect'):
             self.character.draw_special_effect(surface, self.x, self.y, camera)
 
@@ -2485,224 +3380,6 @@ class Player:
 # ============================================================
 # SECTION 9: DIALOG SYSTEM
 # ============================================================
-DIALOG_LIBRARY = {
-    "Rico": {
-        "cable_swing": [
-            "Otro dia, otro poste...",
-            "Si me caigo, culpo a la gravedad!",
-            "Tarzan no tenia que lidiar con fibra optica",
-        ],
-        "rain": [
-            "Lluvia y postes... combinacion ganadora",
-            "Al menos no hay rayos... todavia",
-            "Mi contrato no dice nada de trabajar mojado",
-        ],
-        "competitor_seen": [
-            "Mira, Telmex. Que andan haciendo aqui?",
-            "ATT otra vez? No tienen sus propios postes?",
-            "Competencia... como si sus cables no se cayeran solos",
-        ],
-        "bad_signal": [
-            "Esta senal esta mas perdida que yo los lunes",
-            "Ni con antena de 3 metros levanto esto",
-            "Houston, tenemos un problema de dBm",
-        ],
-        "excellent_signal": [
-            "Eso! Senal perfecta, como yo",
-            "Excelente! Hasta se me quito el hambre",
-            "Senal full barras, vamos a celebrar!",
-        ],
-        "death": [
-            "Ayyy... eso dolio",
-            "Nota mental: no hacer eso otra vez",
-            "Mi seguro de vida no cubre esto...",
-        ],
-        "random_quip": [
-            "Me pregunto si pagan horas extra...",
-            "Deberia haber sido programador",
-            "Un taco no estaria mal ahorita",
-            "Alguien vio mi desarmador?",
-        ],
-        "install_start": [
-            "A darle, que la antena no se instala sola",
-            "Veamos que tal la senal aqui arriba",
-        ],
-        "install_complete": [
-            "Listo! Otro cliente feliz... o al menos conectado",
-            "Instalacion completa, siguiente!",
-        ],
-        "npc_interact": [
-            "Si senor, ya le llega el WiFi",
-            "No, el router no va en el bano",
-        ],
-        "boss_encounter": [
-            "Esto se puso serio...",
-            "Ora si, a darle con todo!",
-        ],
-    },
-    "Ing. Vero": {
-        "cable_swing": [
-            "Los parametros de tension estan dentro del rango",
-            "Esto no es lo que estudie en la universidad...",
-            "La fisica del pendulo aplica aqui, interesante",
-        ],
-        "rain": [
-            "Humedad relativa alta, riesgo de interferencia",
-            "Los parametros estan fuera de rango... otra vez",
-            "Necesito recalibrar despues de esta lluvia",
-        ],
-        "competitor_seen": [
-            "Su infraestructura es obsoleta, no me preocupa",
-            "Datos muestran que su latencia es inaceptable",
-            "Interesante estrategia... ineficiente, pero interesante",
-        ],
-        "bad_signal": [
-            "SNR inaceptable. Hay interferencia co-canal",
-            "Necesitamos un analisis espectral completo",
-            "Los numeros no mienten: esta senal es basura",
-        ],
-        "excellent_signal": [
-            "-55 dBm! Esto es lo que llamo ingenieria",
-            "Parametros optimos confirmados",
-            "Perfecto. Documentando para el reporte",
-        ],
-        "death": [
-            "Error de calculo...",
-            "Estadisticamente esto no debia pasar",
-            "Necesito revisar mis procedimientos",
-        ],
-        "random_quip": [
-            "Segun mis calculos, falta el 63% del recorrido",
-            "La eficiencia de este proceso es cuestionable",
-            "Me falta mi cafe para funcionar al 100%",
-        ],
-        "install_start": [
-            "Iniciando protocolo de instalacion",
-            "Verificando parametros de la antena...",
-        ],
-        "install_complete": [
-            "Instalacion verificada y documentada",
-            "QoS confirmado dentro de parametros",
-        ],
-        "npc_interact": [
-            "La velocidad depende de multiples factores, senor",
-            "Le explico: el ancho de banda no es lo mismo que velocidad",
-        ],
-        "boss_encounter": [
-            "Analizando debilidades del objetivo...",
-            "Los datos dicen que puedo ganar. Probablemente.",
-        ],
-    },
-    "Don Aurelio": {
-        "cable_swing": [
-            "En mis tiempos esto se hacia con puro alambre, *burp*",
-            "Yo hacia esto antes de que inventaran el Internet",
-            "Bah, fibra optica... el cobre era mejor",
-        ],
-        "rain": [
-            "He trabajado en peores condiciones, *burp*",
-            "La lluvia no me asusta. Los impuestos si",
-            "Antes subiamos los postes bajo tormenta y sin quejarnos",
-        ],
-        "competitor_seen": [
-            "Esos payasos otra vez? Les gano con los ojos cerrados",
-            "Telmex? Yo les ensenaba a ellos cuando empezaron",
-            "Mira nomas, *burp*, amateurs",
-        ],
-        "bad_signal": [
-            "He visto senales peores en el 95, esto no es nada",
-            "Con un walkie y huevos se arregla todo, *burp*",
-            "La senal esta mal? Dame un alambre y ya veras",
-        ],
-        "excellent_signal": [
-            "Asi se hace! La vieja escuela no falla",
-            "Perfecto, como mis instalaciones del 97",
-            "Ven? La experiencia vale mas que el titulo, *burp*",
-        ],
-        "death": [
-            "Ya no estoy para estos trotes...",
-            "En mis tiempos... ay, me dolio",
-            "Necesito un descanso... y un tequila",
-        ],
-        "random_quip": [
-            "Estos chamacos no saben ni agarrar un desarmador",
-            "*burp* ...donde deje mi herramienta?",
-            "Llevo 30 anos en esto y cada dia es mas raro",
-            "Antes no habia GPS, nos guiabamos con las estrellas y los postes",
-        ],
-        "install_start": [
-            "Dejame ensenarte como se hace de verdad",
-            "Una antena mas, ya perdi la cuenta",
-        ],
-        "install_complete": [
-            "Listo, asi se hacia antes y asi se sigue haciendo",
-            "Otro trabajo bien hecho, *burp*, como siempre",
-        ],
-        "npc_interact": [
-            "Mire senora, en mis tiempos ni habia WiFi",
-            "4K? Antes veiamos en blanco y negro y eramos felices",
-        ],
-        "boss_encounter": [
-            "No me importa quien seas, he visto cosas peores *burp*",
-            "Alla voy... esto me recuerda al 92",
-        ],
-    },
-    "MorXel": {
-        "cable_swing": [
-            "SENAL//DETECTADA... o era un taco? BUFFER OVERFLOW de hambre",
-            "SIMULANDO FISICA... resultados: divertido",
-            "PENDULUM.EXE ejecutado con exito... mas o menos",
-        ],
-        "rain": [
-            "AGUA DETECTADA... iniciando protocolo paraguas.dll NOT FOUND",
-            "PRECAUCION: liquido no compatible con hardware",
-            "RAIN.SYS: error 404, sol no encontrado",
-        ],
-        "competitor_seen": [
-            "ENTIDAD HOSTIL... o amigable? CLASIFICACION: confuso",
-            "ESCANEANDO... su firmware esta desactualizado jajaja",
-            "COMPETITOR.EXE tiene un virus... de mediocridad",
-        ],
-        "bad_signal": [
-            "SENAL: -85dBm... eso es peor que mi autoestima.log",
-            "ERROR: senal tan baja que me da tristeza artificial",
-            "DIAGNOSTICO: esto necesita un milagro.exe",
-        ],
-        "excellent_signal": [
-            "SENAL OPTIMA! mi felicidad.bat se ejecuta correctamente",
-            "EXCELENTE! compilando alegria... sin errores!",
-            "PERFECTA CONEXION... como yo con los tacos",
-        ],
-        "death": [
-            "FATAL EXCEPTION: existencia interrumpida",
-            "BLUE SCREEN OF DEATH... literalmente",
-            "REINICIANDO... porfavor espere 3... 2... ERROR",
-        ],
-        "random_quip": [
-            "PENSAMIENTOS RANDOM: las nubes son el backup del oceano?",
-            "EJECUTANDO existencialismo.py... resultado: indefinido",
-            "SOY REAL O SOY UN NPC? pregunta sin respuesta.txt",
-            "HAMBRE DETECTADA... pero no tengo estomago. PARADOJA",
-        ],
-        "install_start": [
-            "INICIANDO install_antena.sh con sudo",
-            "ACCEDIENDO hardware fisico... esto es raro",
-        ],
-        "install_complete": [
-            "INSTALACION COMPLETA! commit y push exitoso",
-            "DEPLOY exitoso! cero bugs... probablemente",
-        ],
-        "npc_interact": [
-            "HUMANO DETECTADO... interaccion social.dll cargando...",
-            "SI//NO//QUIZAS... respuesta optima calculada: asiente y sonrie",
-        ],
-        "boss_encounter": [
-            "AMENAZA NIVEL: alto. MIEDO NIVEL: tambien alto",
-            "CARGANDO valentía.exe... archivo corrupto. Igual le entro.",
-        ],
-    },
-}
-
 
 class SpeechBubble:
     """A floating speech bubble with text."""
@@ -2730,7 +3407,7 @@ class SpeechBubble:
         if not self.visible:
             return
         if self.font is None:
-            self.font = pygame.font.Font(None, 20)
+            self.font = get_font(20)
         sx, sy = camera.world_to_screen(self.speaker_x, self.speaker_y)
         text_surface = self.font.render(self.text, True, WHITE)
         tw = text_surface.get_width()
@@ -2744,8 +3421,8 @@ class SpeechBubble:
             bx = 5
         if bx + bw > WIDTH - 5:
             bx = WIDTH - bw - 5
-        if by < 5:
-            by = 5
+        if by < HUD.STRIP_H + 5:
+            by = HUD.STRIP_H + 5
         bubble_surf = pygame.Surface((bw + 4, bh + 4), pygame.SRCALPHA)
         alpha = min(255, int(255 * min(1.0, self.timer / 0.5)))
         if self.bubble_type == BubbleType.SPEECH:
@@ -2797,55 +3474,6 @@ class SpeechBubble:
         surface.blit(bubble_surf, (bx - 2, by - 2))
 
 
-class DialogManager:
-    """Manages dialog queue and triggers."""
-
-    def __init__(self):
-        self.active_bubble = None
-        self.queue = []
-        self.random_timer = random.uniform(8.0, 20.0)
-        self.last_situation = ""
-
-    def trigger(self, character_name, situation, x, y, bubble_type=BubbleType.SPEECH):
-        if self.active_bubble and self.active_bubble.visible:
-            if situation == self.last_situation:
-                return
-        lines = DIALOG_LIBRARY.get(character_name, {}).get(situation, [])
-        if lines:
-            text = random.choice(lines)
-            duration = max(2.0, len(text) * 0.06)
-            self.active_bubble = SpeechBubble(text, x, y, bubble_type, duration)
-            self.last_situation = situation
-
-    def queue_dialog(self, character_name, situation, x, y, bubble_type=BubbleType.SPEECH):
-        lines = DIALOG_LIBRARY.get(character_name, {}).get(situation, [])
-        if lines:
-            self.queue.append((random.choice(lines), x, y, bubble_type))
-
-    def update(self, dt, player=None):
-        if self.active_bubble:
-            if player:
-                self.active_bubble.update(dt, player.x, player.y - 20)
-            else:
-                self.active_bubble.update(dt)
-            if not self.active_bubble.visible:
-                self.active_bubble = None
-                if self.queue:
-                    text, qx, qy, bt = self.queue.pop(0)
-                    duration = max(2.0, len(text) * 0.06)
-                    self.active_bubble = SpeechBubble(text, qx, qy, bt, duration)
-        if player and player.alive:
-            self.random_timer -= dt
-            if self.random_timer <= 0:
-                self.random_timer = random.uniform(10.0, 25.0)
-                if not self.active_bubble:
-                    self.trigger(player.character.name, "random_quip", player.x, player.y)
-
-    def draw(self, surface, camera):
-        if self.active_bubble and self.active_bubble.visible:
-            self.active_bubble.draw(surface, camera)
-
-
 # ============================================================
 # SECTION 10: OBSTACLES
 # ============================================================
@@ -2862,17 +3490,12 @@ class WeatherSystem:
         self.thunder_pending = False
         self.wind_speed = 0.0
         self.wind_target = 0.0
-        self.heat_shimmer = False
-        self.shimmer_phase = 0.0
         self.particles = ParticleSystem()
         self.dark_overlay_alpha = 0
 
     def set_rain(self, intensity):
         self.target_rain = max(0.0, min(1.0, intensity))
         self.raining = intensity > 0
-
-    def set_heat(self, active):
-        self.heat_shimmer = active
 
     def set_wind(self, speed):
         self.wind_target = speed
@@ -2899,8 +3522,6 @@ class WeatherSystem:
             if self.thunder_delay <= 0:
                 self.thunder_pending = False
         self.wind_speed += (self.wind_target - self.wind_speed) * 0.02
-        if self.heat_shimmer:
-            self.shimmer_phase += 0.03
         self.dark_overlay_alpha = int(self.rain_intensity * 60)
         self.particles.update(dt)
 
@@ -2915,37 +3536,27 @@ class WeatherSystem:
     def draw(self, surface, camera):
         self.particles.draw(surface, camera)
         if self.dark_overlay_alpha > 0:
-            overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            pygame.draw.rect(overlay, (0, 0, 30, self.dark_overlay_alpha), (0, 0, WIDTH, HEIGHT))
-            surface.blit(overlay, (0, 0))
+            veil = _cached(("veil",), lambda: _flat((8, 12, 40)))
+            veil.set_alpha(self.dark_overlay_alpha)
+            surface.blit(veil, (0, 0))
         if self.lightning_flash > 0:
-            flash_alpha = self.lightning_flash * 30
-            flash = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            pygame.draw.rect(flash, (255, 255, 255, min(255, flash_alpha)), (0, 0, WIDTH, HEIGHT))
-            surface.blit(flash, (0, 0))
-        if self.heat_shimmer:
-            for hy in range(0, HEIGHT, 40):
-                offset = int(math.sin(self.shimmer_phase + hy * 0.05) * 2)
-                if 0 < hy < HEIGHT - 2:
-                    strip = surface.subsurface((0, hy, WIDTH, min(2, HEIGHT - hy))).copy()
-                    surface.blit(strip, (offset, hy))
+            white = _cached(("flash",), lambda: _flat((235, 240, 255)))
+            white.set_alpha(min(40 if Motion.reduced else 255, self.lightning_flash * 30))
+            surface.blit(white, (0, 0))
 
     def draw_wind_particles(self, surface, camera):
-        if abs(self.wind_speed) > 1.0:
-            for _ in range(int(abs(self.wind_speed))):
-                px = random.randint(0, WIDTH)
-                py = random.randint(0, HEIGHT)
-                wind_len = int(abs(self.wind_speed) * 8)
-                wind_dir = 1 if self.wind_speed > 0 else -1
-                color = (200, 200, 200, 80)
-                end_x = px + wind_dir * wind_len
-                pygame.draw.line(surface, (200, 200, 200), (px, py), (end_x, py), 1)
+        if abs(self.wind_speed) > 1.0 and not Motion.reduced:
+            t, d = pygame.time.get_ticks() / 1000.0, 1 if self.wind_speed > 0 else -1
+            streak = _cached(("wind", d), lambda: _wind_streak(d))
+            for i in range(int(6 + abs(self.wind_speed) * 8)):              # posición = f(tiempo, índice)
+                x = (i * 397 + d * t * (700 + i % 5 * 160)) % (WIDTH + 200) - 200
+                surface.blit(streak, (x, 110 + (i * 149) % 560 + math.sin(t * 2 + i) * 8), special_flags=pygame.BLEND_RGB_ADD)
 
 
 class Competitor:
-    """Competitor truck entity (Telmex/ATT/Claro)."""
+    """Competitor truck entity (Tolmox/Big Telco/Escuro/Megacobre, all fictional)."""
 
-    def __init__(self, x, y, brand="Telmex"):
+    def __init__(self, x, y, brand="Tolmox"):
         self.x = float(x)
         self.y = float(y)
         self.brand = brand
@@ -2957,15 +3568,6 @@ class Competitor:
         self.patrol_right = x + 200
         self.flash_timer = 0
         self.blocking = False
-        if brand == "Telmex":
-            self.color = (0, 80, 180)
-            self.accent = (0, 120, 220)
-        elif brand == "ATT":
-            self.color = (0, 160, 220)
-            self.accent = (0, 200, 255)
-        else:
-            self.color = (200, 30, 30)
-            self.accent = (255, 50, 50)
 
     def get_rect(self):
         return pygame.Rect(int(self.x), int(self.y - self.height), self.width, self.height)
@@ -2980,46 +3582,103 @@ class Competitor:
         if self.flash_timer > 2 * math.pi:
             self.flash_timer -= 2 * math.pi
 
+    def _route(self, camera):
+        x0, sy = camera.world_to_screen(int(self.patrol_left), int(self.y))
+        return x0, x0 + int(self.patrol_right - self.patrol_left) + self.width, sy
+
+    def draw_pylons(self, surface, camera):
+        """Detrás de los edificios. La ruta mide lo mismo aunque la azotea sea corta: la camioneta va en teleférico."""
+        art, (x0, x1, sy) = CityArt.current(), self._route(camera)
+        for x in (x0, x1):
+            if -40 < x < WIDTH + 40:
+                surface.blit(_cached(("pylon", art.idx), lambda: self._pylon(art)), (x - 22, sy - 122))
+
     def draw(self, surface, camera):
-        sx, sy = camera.world_to_screen(int(self.x), int(self.y))
-        if sx > WIDTH + 100 or sx + self.width < -100:
+        x0, x1, sy = self._route(camera)
+        if x0 > WIDTH + 40 or x1 < -40:
             return
-        truck_y = sy - self.height
-        body_rect = (sx + 5, truck_y + 10, self.width - 10, self.height - 20)
-        pygame.draw.rect(surface, self.color, body_rect, border_radius=4)
-        pygame.draw.rect(surface, (30, 30, 30), body_rect, 2, border_radius=4)
-        cab_w = 25
-        cab_x = sx + (self.width - cab_w - 5 if self.direction > 0 else 5)
-        cab_rect = (cab_x, truck_y + 5, cab_w, self.height - 15)
-        pygame.draw.rect(surface, self.accent, cab_rect, border_radius=3)
-        pygame.draw.rect(surface, (30, 30, 30), cab_rect, 2, border_radius=3)
-        win_x = cab_x + 3
-        win_y = truck_y + 8
-        pygame.draw.rect(surface, (180, 220, 240), (win_x, win_y, cab_w - 6, 12), border_radius=2)
-        pygame.draw.rect(surface, (30, 30, 30), (win_x, win_y, cab_w - 6, 12), 1, border_radius=2)
-        font = get_font(16)
-        brand_text = font.render(self.brand, True, WHITE)
-        text_x = sx + self.width // 2 - brand_text.get_width() // 2
-        text_y = truck_y + self.height // 2 - brand_text.get_height() // 2 + 2
-        surface.blit(brand_text, (text_x, text_y))
-        wheel_y = sy - 5
-        wheel_r = 7
-        pygame.draw.circle(surface, (40, 40, 40), (sx + 15, wheel_y), wheel_r)
-        pygame.draw.circle(surface, (80, 80, 80), (sx + 15, wheel_y), wheel_r - 2)
-        pygame.draw.circle(surface, (40, 40, 40), (sx + self.width - 15, wheel_y), wheel_r)
-        pygame.draw.circle(surface, (80, 80, 80), (sx + self.width - 15, wheel_y), wheel_r - 2)
-        flash_on = math.sin(self.flash_timer) > 0
-        if flash_on:
-            light_color = (255, 180, 0)
-        else:
-            light_color = (255, 80, 0)
-        light_x = cab_x + cab_w // 2
-        pygame.draw.circle(surface, light_color, (light_x, truck_y + 3), 4)
-        pygame.draw.circle(surface, (255, 255, 200), (light_x, truck_y + 3), 2)
-        worker_x = cab_x + cab_w // 2
-        worker_y = truck_y + 12
-        pygame.draw.circle(surface, (210, 180, 140), (worker_x, worker_y), 4)
-        pygame.draw.rect(surface, (200, 200, 50), (worker_x - 4, worker_y - 6, 8, 4))
+        sx = x0 + int(self.x) - int(self.patrol_left)
+        self.draw_van(surface, sx, sy, self.direction, [(x0, sy - 114), (x1, sy - 114)], self.brand)
+        if math.sin(self.flash_timer) > 0 or Motion.reduced:                # torreta: el color de peligro
+            bx = sx + (62 if self.direction > 0 else 18)
+            surface.blit(_cached(("beacon",), lambda: _glow(24, (255, 120, 20), 1.8)), (bx - 24, sy - 84), special_flags=pygame.BLEND_RGB_ADD)
+
+    @classmethod
+    def draw_van(cls, surface, sx, sy, direction, anchors, brand):
+        """Camioneta con la esquina inferior izquierda en (sx, sy), colgada del cable que une los anclajes."""
+        c = cls._steel(CityArt.current())
+        for p in anchors:
+            pygame.draw.line(surface, c, p, (sx + 40, sy - 98), 3)
+        spr = _cached(("truck", brand, direction), lambda: ink_sprite(lambda s: cls._van(s, direction, brand), 100, 110))
+        surface.blit(spr, (sx - 10, sy - 106))
+
+    @staticmethod
+    def _steel(art):
+        return tuple(int(a * 0.30 + b * 0.70) for a, b in zip(art.haze, INK))
+
+    @classmethod
+    def _pylon(cls, art):
+        """Torre del teleférico: silueta con bruma, como todo lo que no se pisa."""
+        s, c = pygame.Surface((44, 400), pygame.SRCALPHA), cls._steel(art)
+        for d in (-1, 1):
+            pygame.draw.line(s, c, (22 + d * 5, 6), (22 + d * 13, 400), 3)
+        for i, y in enumerate(range(8, 400, 22)):
+            d, k = (1 if i % 2 else -1), 5 + y / 50
+            pygame.draw.line(s, c, (22 - d * k, y), (22 + d * k, y + 22), 2)
+        pygame.draw.rect(s, c, (6, 4, 32, 5), border_radius=2)
+        pygame.draw.circle(s, c, (22, 8), 7)
+        pa = pygame.surfarray.pixels_alpha(s)
+        pa[:] = pa * np.clip(np.linspace(1.5, 0, 400, dtype=np.float32), 0, 1)[None, :]
+        del pa
+        return s.convert_alpha()
+
+    # Un color por rival, inventado: lejos de los azules, rojos y morados de los operadores reales
+    LIVERIES = {"Tolmox": (118, 140, 58), "Megacobre": (186, 108, 62), "Escuro": (34, 136, 132), "Big Telco": (216, 160, 48)}
+
+    @classmethod
+    def _van(cls, s, direction, brand):
+        """Camioneta de servicio vista de lado; x crece hacia el frente y se espeja."""
+        armored = brand not in cls.LIVERIES                                 # los del jefe: dañan también por arriba
+        c = (70, 58, 92) if armored else cls.LIVERIES[brand]
+        for x in (22, 78):                                                  # horquilla y polea del teleférico
+            PEN._thick(s, (92, 98, 118), PEN._up((x, 50)), PEN._up((50, 12)), 3 * SS)
+        PEN.circle(s, (112, 118, 138), (50, 10), 7)
+        PEN.circle(s, INK, (50, 10), 2.5)
+        s = s.subsurface((0, 38 * SS, 100 * SS, 72 * SS))
+        fwd = direction > 0
+        X = (lambda x, w=0: 10 + x) if fwd else (lambda x, w=0: 90 - x - w)
+        P = lambda pts: [(X(x), y) for x, y in pts]
+        dark = tuple(int(v * 0.6) for v in c)
+        PEN.polygon(s, c, P([(2, 20), (52, 20), (54, 60), (2, 60)]))
+        PEN.polygon(s, c, P([(52, 24), (66, 26), (76, 42), (79, 46), (79, 60), (52, 60)]))
+        PEN.polygon(s, (176, 220, 236), P([(56, 29), (65, 30), (72, 42), (56, 42)]))
+        PEN.polygon(s, (236, 248, 252), P([(58, 30), (61, 30), (66, 41), (62, 41)]))
+        PEN.rect(s, (244, 240, 230), (X(4, 34), 29, 34, 16))
+        PEN.rect(s, (246, 244, 240), (X(2, 77), 52, 77, 8))
+        for i in range(8):                                                  # franja roja y blanca: solo la llevan los camiones
+            PEN.polygon(s, (214, 42, 48), P([(2 + i * 10, 60), (7 + i * 10, 60), (10 + i * 10, 52), (5 + i * 10, 52)]))
+        PEN.polygon(s, INK, P([(47, 27), (38.5, 45), (55.5, 45)]))          # triángulo de peligro
+        PEN.polygon(s, (255, 214, 60), P([(47, 30.5), (41.3, 43.3), (52.7, 43.3)]))
+        PEN.rect(s, INK, (X(46, 2), 34, 2, 5))
+        PEN.rect(s, INK, (X(46, 2), 40.3, 2, 1.8))
+        PEN.rect(s, (255, 244, 190), (X(75, 5), 47, 5, 5))
+        if armored:                                                         # picos: aquí no se aterriza
+            for x in range(2, 54, 10):
+                PEN.polygon(s, (255, 92, 92), P([(x, 20), (x + 10, 20), (x + 5, 4)]))
+        else:                                                               # escalera
+            for y in (13, 17):
+                PEN.rect(s, (198, 204, 212), (X(4, 46), y, 46, 2))
+            for x in range(6, 50, 7):
+                PEN.rect(s, (198, 204, 212), (X(x, 2), 13, 2, 6))
+        PEN.rect(s, (255, 122, 24), (X(57, 9), 17, 9, 7))
+        for x in (16, 64):
+            PEN.circle(s, (34, 34, 44), (X(x), 61), 8)
+            PEN.circle(s, (158, 164, 176), (X(x), 61), 4)
+        txt = get_font(17 * SS).render(brand, True, INK)
+        k = min(1, 32 * SS / txt.get_width())
+        txt = pygame.transform.smoothscale(txt, (int(txt.get_width() * k), int(txt.get_height() * k)))
+        r = txt.get_rect(center=((X(4, 34) + 17) * SS, 37.5 * SS))
+        s.blit(txt, r)
 
 
 class RFJammer:
@@ -3064,6 +3723,8 @@ class RFJammer:
         return dist < self.effect_radius
 
     def get_signal_penalty(self, px, py):
+        if self.frozen or not self.alive:
+            return 0.0
         dx = px - self.x
         dy = py - self.y
         dist = math.sqrt(dx * dx + dy * dy)
@@ -3086,39 +3747,36 @@ class RFJammer:
         sx, sy = camera.world_to_screen(self.x, self.y)
         if sx < -100 or sx > WIDTH + 100:
             return
-        box_x = sx - self.width // 2
-        box_y = sy - self.height
-        box_color = (80, 80, 90) if not self.frozen else (100, 150, 200)
-        pygame.draw.rect(surface, box_color, (box_x, box_y, self.width, self.height), border_radius=3)
-        pygame.draw.rect(surface, (50, 50, 60), (box_x, box_y, self.width, self.height), 2, border_radius=3)
-        for vent_i in range(3):
-            vy_line = box_y + 8 + vent_i * 8
-            pygame.draw.line(surface, (40, 40, 50), (box_x + 4, vy_line), (box_x + self.width - 4, vy_line), 1)
-        antenna_x = sx
-        antenna_y = box_y - 15
-        pygame.draw.line(surface, (120, 120, 130), (antenna_x, box_y), (antenna_x, antenna_y), 3)
-        pygame.draw.circle(surface, SIGNAL_BAD, (antenna_x, antenna_y), 4)
-        pygame.draw.circle(surface, (200, 30, 30), (antenna_x, antenna_y), 4, 1)
-        if not self.frozen:
-            num_rings = 3
-            for ring_i in range(num_rings):
-                ring_phase = self.pulse_phase + ring_i * (2 * math.pi / num_rings)
-                ring_r = 20 + int(math.sin(ring_phase) * 10 + ring_i * 15)
-                ring_alpha = max(30, int(150 - ring_i * 40 - abs(math.sin(ring_phase)) * 50))
-                ring_surf = pygame.Surface((ring_r * 2 + 4, ring_r * 2 + 4), pygame.SRCALPHA)
-                pygame.draw.circle(ring_surf, (255, 50, 50, ring_alpha), (ring_r + 2, ring_r + 2), ring_r, 2)
-                surface.blit(ring_surf, (antenna_x - ring_r - 2, antenna_y - ring_r - 2))
-        else:
-            ice_color = (150, 200, 255)
-            for ic in range(4):
-                ix = box_x + random.randint(0, self.width)
-                iy = box_y + random.randint(0, self.height)
-                pygame.draw.polygon(surface, ice_color,
-                                    [(ix, iy - 4), (ix + 3, iy), (ix, iy + 4), (ix - 3, iy)])
-        for hi in range(self.health):
-            hx = box_x + 5 + hi * 10
-            hy = box_y + self.height - 8
-            pygame.draw.rect(surface, (200, 50, 50), (hx, hy, 6, 4))
+        frozen = self.frozen
+        if not frozen:                                                      # alcance real de la interferencia
+            surface.blit(_cached(("jam_range", self.effect_radius), self._range), (sx - self.effect_radius - 2, sy - self.effect_radius - 2))
+        self.draw_box(surface, sx, sy)
+        if not frozen:
+            radii = [14 + int((self.pulse_phase * 7 + i * 15) % 45) for i in range(3)]
+            for r in radii:                                                 # solo el mayor lleva filo claro: la caja se sigue viendo
+                ring(surface, (255, 96, 100), (sx, sy - 55), r, r == max(radii))
+
+    def draw_box(self, surface, sx, sy):
+        surface.blit(_cached(("jammer", self.frozen, self.health), lambda: ink_sprite(self._box, 60, 76)), (sx - 30, sy - 70))
+
+    def _range(self):
+        r = self.effect_radius
+        s = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+        for i in range(0, 72, 2):
+            a = [(r + 2 + math.cos(k * math.pi / 36) * r, r + 2 + math.sin(k * math.pi / 36) * r) for k in (i, i + 1)]
+            pygame.draw.line(s, (*INK, 130), *a, 4)
+            pygame.draw.line(s, (255, 176, 176, 200), *a, 2)
+        return s.convert_alpha()
+
+    def _box(self, s):
+        body, dark = ((150, 206, 244), (86, 140, 190)) if self.frozen else ((104, 108, 128), (62, 64, 82))
+        PEN.rect(s, body, (15, 30, 30, 40), border_radius=3)
+        for i in range(3):
+            PEN.rect(s, dark, (19, 38 + i * 6, 22, 2))
+        PEN.rect(s, (176, 180, 194), (28, 17, 4, 14))
+        PEN.circle(s, (236, 248, 255) if self.frozen else (255, 60, 70), (30, 15), 5)
+        for i in range(self.health):
+            PEN.rect(s, (255, 90, 90), (19 + i * 8, 61, 6, 4))
 
 
 # ============================================================
@@ -3141,11 +3799,15 @@ class InstallationMinigame:
         self.bar_fill = 0.0
         self.oscillation_amp = 20.0 - install_skill * 0.8
         self.oscillation_speed = 0.03 + (10 - install_skill) * 0.005
-        self.font_large = None
-        self.font_small = None
+        self.perfect = False
+        self.trace = []
 
-    def start(self, install_skill=6, jammer_penalty=0.0):
+    def start(self, install_skill=6, jammer_penalty=0.0, perfect=False):
         self.active = True
+        self.trace = []
+        self.perfect = perfect
+        if perfect:
+            self.signal_dbm = -50.0
         self.locked = False
         self.result = None
         self.result_timer = 0.0
@@ -3179,7 +3841,7 @@ class InstallationMinigame:
             oscillation = math.sin(self.signal_phase) * self.oscillation_amp
             noise = random.uniform(-self.noise_amount, self.noise_amount)
             self.signal_dbm = base + oscillation + noise
-            self.signal_dbm = max(-90.0, min(-50.0, self.signal_dbm))
+            self.signal_dbm = -50.0 if self.perfect else max(-90.0, min(-50.0, self.signal_dbm))
             norm = (self.signal_dbm - (-90)) / ((-50) - (-90))
             self.bar_fill = max(0.0, min(1.0, norm))
         else:
@@ -3195,125 +3857,140 @@ class InstallationMinigame:
         return 50
 
     def draw(self, surface):
+        """Analizador de espectro: la traza de los últimos segundos y el medidor con sus tres zonas."""
         if not self.active:
             return
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 36)
-            self.font_small = pygame.font.Font(None, 24)
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        pygame.draw.rect(overlay, (0, 0, 0, 160), (0, 0, WIDTH, HEIGHT))
-        surface.blit(overlay, (0, 0))
-        panel_w = 500
-        panel_h = 300
-        panel_x = WIDTH // 2 - panel_w // 2
-        panel_y = HEIGHT // 2 - panel_h // 2
-        pygame.draw.rect(surface, DIALOG_BG, (panel_x, panel_y, panel_w, panel_h), border_radius=10)
-        pygame.draw.rect(surface, DIALOG_BORDER, (panel_x, panel_y, panel_w, panel_h), 3, border_radius=10)
-        title_text = self.font_large.render(t("signal_strength"), True, WHITE)
-        surface.blit(title_text, (WIDTH // 2 - title_text.get_width() // 2, panel_y + 15))
-        meter_x = panel_x + 50
-        meter_y = panel_y + 60
-        meter_w = panel_w - 100
-        meter_h = 40
-        pygame.draw.rect(surface, (30, 30, 40), (meter_x, meter_y, meter_w, meter_h), border_radius=5)
-        pygame.draw.rect(surface, (60, 60, 70), (meter_x, meter_y, meter_w, meter_h), 2, border_radius=5)
-        fill_w = int(meter_w * self.bar_fill)
-        if self.bar_fill > 0.625:
-            bar_color = SIGNAL_GOOD
-        elif self.bar_fill > 0.375:
-            bar_color = YELLOW
-        else:
-            bar_color = SIGNAL_BAD
-        if fill_w > 0:
-            pygame.draw.rect(surface, bar_color, (meter_x + 2, meter_y + 2, fill_w - 4, meter_h - 4),
-                             border_radius=4)
-        excellent_x = meter_x + int(meter_w * 0.625)
-        good_x = meter_x + int(meter_w * 0.375)
-        pygame.draw.line(surface, (100, 255, 100), (excellent_x, meter_y - 5),
-                         (excellent_x, meter_y + meter_h + 5), 2)
-        pygame.draw.line(surface, (255, 255, 100), (good_x, meter_y - 5),
-                         (good_x, meter_y + meter_h + 5), 2)
-        dbm_text = self.font_small.render(f"{self.signal_dbm:.1f} dBm", True, WHITE)
-        surface.blit(dbm_text, (WIDTH // 2 - dbm_text.get_width() // 2, meter_y + meter_h + 10))
-        label_font = get_font(18)
-        labels = [("-90", 0.0), ("-75", 0.375), ("-65", 0.625), ("-50", 1.0)]
-        for label_text, frac in labels:
-            lx = meter_x + int(meter_w * frac)
-            lt = label_font.render(label_text, True, GRAY)
-            surface.blit(lt, (lx - lt.get_width() // 2, meter_y + meter_h + 30))
-        needle_x = meter_x + int(meter_w * self.bar_fill)
-        pygame.draw.polygon(surface, WHITE,
-                            [(needle_x, meter_y - 8), (needle_x - 4, meter_y - 14),
-                             (needle_x + 4, meter_y - 14)])
-        bars_y = panel_y + 160
-        bars_x = panel_x + 80
-        num_bars = 5
-        bar_w_each = 30
-        bar_gap = 15
-        for i in range(num_bars):
-            bx = bars_x + i * (bar_w_each + bar_gap)
-            bh_max = 20 + i * 15
-            threshold = (i + 1) / num_bars
-            if self.bar_fill >= threshold:
-                bc = SIGNAL_GOOD
-            elif self.bar_fill >= threshold - 0.15:
-                bc = YELLOW
-            else:
-                bc = (60, 60, 70)
-            by = bars_y + (80 - bh_max)
-            pygame.draw.rect(surface, bc, (bx, by, bar_w_each, bh_max), border_radius=3)
-            pygame.draw.rect(surface, (100, 100, 110), (bx, by, bar_w_each, bh_max), 2, border_radius=3)
+        veil = _cached(("ink_veil",), lambda: _flat(INK))
+        veil.set_alpha(110)
+        surface.blit(veil, (0, 0))
+        px, py, pw, ph = WIDTH // 2 - 330, 150, 660, 440
+        plate(surface, (px, py, pw, ph), AMBER, 244)
+        write(surface, t("signal_strength"), 40, CREAM, px + 30, py + 24, max_w=360)
+        zone = SIGNAL_GOOD if self.bar_fill > 0.625 else YELLOW if self.bar_fill > 0.375 else (255, 90, 90)
+        write(surface, f"{self.signal_dbm:.1f} dBm", 48, zone, px + pw - 30, py + 20, 1)
+        x0, w = px + 30, pw - 60
+        # traza: -90 abajo, -50 arriba
+        gy, gh = py + 72, 130
+        for lo, hi, c in ((0.0, 0.375, (74, 38, 58)), (0.375, 0.625, (78, 74, 44)), (0.625, 1.0, (26, 84, 74))):
+            pygame.draw.rect(surface, c, (x0, gy + round(gh * (1 - hi)), w, round(gh * (hi - lo)) + 1))
+        for k in range(1, 12):
+            pygame.draw.line(surface, (92, 98, 128), (x0 + w * k // 12, gy), (x0 + w * k // 12, gy + gh - 1))
         if not self.locked:
-            prompt = self.font_small.render(t("press_space_lock"), True, DIALOG_BORDER)
-            surface.blit(prompt, (WIDTH // 2 - prompt.get_width() // 2, panel_y + panel_h - 40))
+            self.trace = (self.trace + [self.bar_fill])[-140:]
+        if len(self.trace) > 1:
+            pts = [(x0 + w - 1 - (len(self.trace) - 1 - i) * w / 139, gy + gh - 4 - v * (gh - 8)) for i, v in enumerate(self.trace)]
+            pygame.draw.lines(surface, INK, False, pts, 6)
+            pygame.draw.lines(surface, HUD.TEXT, False, pts, 2)
+        pygame.draw.rect(surface, INK, (x0 - 3, gy - 3, w + 6, gh + 6), 3)
+        # medidor
+        my, mh = py + 246, 46
+        zones = ((0.0, 0.375, (240, 98, 98), t("weak")), (0.375, 0.625, (232, 196, 44), t("good")), (0.625, 1.0, (24, 196, 112), t("excellent")))
+        for lo, hi, c, name in zones:
+            r = pygame.Rect(x0 + round(w * lo), my, round(w * hi) - round(w * lo), mh)
+            pygame.draw.rect(surface, c, r)
+            pygame.draw.rect(surface, tuple(min(255, int(v * 1.25) + 20) for v in c), (r.x, r.y, r.w, 4))
+            write(surface, name, 26, INK, r.centerx, my + 16, 0.5, r.w - 12)
+        pygame.draw.rect(surface, INK, (x0 - 3, my - 3, w + 6, mh + 6), 3)
+        for text, frac in (("-90", 0.0), ("-75", 0.375), ("-65", 0.625), ("-50", 1.0)):
+            pygame.draw.line(surface, INK, (x0 + w * frac, my - 3), (x0 + w * frac, my + mh + 3), 3)
+            write(surface, text, 24, MUTED, x0 + int(w * frac), my + mh + 10, frac)
+        nx = x0 + int(w * self.bar_fill)
+        for grow, c in ((4, INK), (0, WHITE)):                              # aguja: tinta y blanco sobre cualquier zona
+            pygame.draw.polygon(surface, c, [(nx - 13 - grow, my - 20 - grow), (nx + 13 + grow, my - 20 - grow), (nx, my + 3 + grow * 1.6)])
+            pygame.draw.rect(surface, c, (nx - 2 - grow // 2, my - 8, 4 + grow, mh + 14))
+        if not self.locked:
+            write(surface, t("press_space_lock"), 34, AMBER, WIDTH // 2, py + ph - 62, 0.5, w)
         else:
-            if self.result == "EXCELLENT":
-                result_color = SIGNAL_GOOD
-                result_text = t("excellent")
-            elif self.result == "GOOD":
-                result_color = YELLOW
-                result_text = t("good")
-            else:
-                result_color = SIGNAL_BAD
-                result_text = t("weak")
-            result_surf = self.font_large.render(result_text, True, result_color)
-            rx = WIDTH // 2 - result_surf.get_width() // 2
-            ry = panel_y + panel_h - 60
-            surface.blit(result_surf, (rx, ry))
-            score_text = self.font_small.render(f"+{self.get_score()}", True, result_color)
-            surface.blit(score_text, (WIDTH // 2 - score_text.get_width() // 2, ry + 35))
+            text, c = {"EXCELLENT": (t("excellent"), SIGNAL_GOOD), "GOOD": (t("good"), YELLOW)}.get(self.result, (t("weak"), (255, 110, 110)))
+            headline(surface, f"{text}  +{self.get_score()}", 64, c, WIDTH // 2, py + ph - 84, 0.5, w)
 
 
 # ============================================================
 # SECTION 12: NPC CLIENTS
 # ============================================================
-NPC_LINES = [
-    "YouTube no carga en 4K!",
-    "Puede venir ahorita? Son las 11:47pm",
-    "Mi vecino tiene mejor senal, lo vi en Facebook",
-    "El WiFi llega al bano? Es importante",
-    "Antes pagaba menos y tenia... bueno, lo mismo, pero me quejo igual",
-    "Cuando van a poner fibra? Llevo 3 anos preguntando",
-    "Mi hijo dice que necesita 1 Gbps para Fortnite",
-    "La antena esa no da cancer, verdad?",
-    "Se me cae el Zoom cada 5 minutos!",
-    "Quiero velocidad de 100 megas pero pagar plan de 10",
-    "Mi router se reinicia solo a las 3am",
-    "El Internet se pone lento cuando llueve, por que?",
-    "Pueden poner la antena donde no se vea? Es que es fea",
-    "Mi cunado dice que las antenas espantan a las palomas",
-    "Netflix dice que mi conexion es lenta, sera?",
-    "El vecino se roba mi WiFi, pueden ponerle seguridad?",
-    "Por que no me llegan los 100 megas por WiFi si mi plan es de 100?",
-    "Oiga, y si pongo papel aluminio en el router?",
-    "Mi nieto dice que necesitamos mesh, que es eso?",
-    "Se puede conectar la lavadora al WiFi?",
-    "A que hora es mas rapido el Internet?",
-    "Pueden venir el domingo a las 7am?",
-    "La senal no llega al cuarto del fondo, el de 50 metros",
-    "Mi perro le ladra al router, sera la radiacion?",
-    "Quiero Internet sin cables, sin antena y sin pagar",
-]
+NPC_LINES = {
+    "EN": [
+        "My videos won't load in 4K!",
+        "Can you come right now? It's 11:47 pm",
+        "My neighbor gets better signal, I saw it on social media",
+        "Does the WiFi reach the bathroom? It's important",
+        "I used to pay less and had... well, the same, but I complain anyway",
+        "When is fiber coming? I've been asking for 3 years",
+        "My son says he needs 1 Gbps for his video games",
+        "That antenna doesn't cause cancer, right?",
+        "My video calls drop every 5 minutes!",
+        "I want 100 megs but at the 10 meg price",
+        "My router restarts by itself at 3 am",
+        "Why does the Internet slow down when it rains?",
+        "Can you put the antenna out of sight? It's kind of ugly",
+        "My brother-in-law says antennas scare the pigeons away",
+        "My movie app says my connection is slow, is it?",
+        "My neighbor steals my WiFi, can you lock it?",
+        "Why don't I get 100 megs on WiFi if my plan is 100?",
+        "Hey, what if I wrap the router in foil?",
+        "My grandson says we need mesh, what's that?",
+        "Can I connect the washing machine to the WiFi?",
+        "What time is the Internet fastest?",
+        "Can you come on Sunday at 7 am?",
+        "No signal in the back room, the one 50 meters away",
+        "My dog barks at the router, is it the radiation?",
+        "I want Internet with no cables, no antenna and no bill",
+    ],
+    "ES": [
+        "¡Los videos no cargan en 4K!",
+        "¿Puede venir ahorita? Son las 11:47 pm",
+        "Mi vecino tiene mejor señal, lo vi en redes",
+        "¿El WiFi llega al baño? Es importante",
+        "Antes pagaba menos y tenía... bueno, lo mismo, pero me quejo igual",
+        "¿Cuándo van a poner fibra? Llevo 3 años preguntando",
+        "Mi hijo dice que necesita 1 Gbps para sus videojuegos",
+        "La antena esa no da cáncer, ¿verdad?",
+        "¡Se me cae la videollamada cada 5 minutos!",
+        "Quiero velocidad de 100 megas pero pagar plan de 10",
+        "Mi router se reinicia solo a las 3 am",
+        "¿Por qué el Internet se pone lento cuando llueve?",
+        "¿Pueden poner la antena donde no se vea? Es que es fea",
+        "Mi cuñado dice que las antenas espantan a las palomas",
+        "Mi app de películas dice que mi conexión es lenta, ¿será?",
+        "El vecino se roba mi WiFi, ¿pueden ponerle seguridad?",
+        "¿Por qué no me llegan los 100 megas por WiFi si mi plan es de 100?",
+        "Oiga, ¿y si pongo papel aluminio en el router?",
+        "Mi nieto dice que necesitamos mesh, ¿qué es eso?",
+        "¿Se puede conectar la lavadora al WiFi?",
+        "¿A qué hora es más rápido el Internet?",
+        "¿Pueden venir el domingo a las 7 am?",
+        "La señal no llega al cuarto del fondo, el de 50 metros",
+        "Mi perro le ladra al router, ¿será la radiación?",
+        "Quiero Internet sin cables, sin antena y sin pagar",
+    ],
+    "PT": [
+        "Os vídeos não carregam em 4K!",
+        "Pode vir agora? São 11:47 da noite",
+        "Meu vizinho tem sinal melhor, vi nas redes",
+        "O WiFi chega no banheiro? É importante",
+        "Antes eu pagava menos e tinha... bom, o mesmo, mas reclamo igual",
+        "Quando vão colocar fibra? Pergunto há 3 anos",
+        "Meu filho diz que precisa de 1 Gbps para os jogos dele",
+        "Essa antena não dá câncer, né?",
+        "Minha chamada de vídeo cai a cada 5 minutos!",
+        "Quero 100 megas pagando o plano de 10",
+        "Meu roteador reinicia sozinho às 3 da manhã",
+        "Por que a Internet fica lenta quando chove?",
+        "Dá para esconder a antena? É que ela é feia",
+        "Meu cunhado diz que as antenas espantam os pombos",
+        "Meu app de filmes diz que minha conexão é lenta, será?",
+        "O vizinho rouba meu WiFi, dá para pôr segurança?",
+        "Por que não chegam 100 megas no WiFi se meu plano é de 100?",
+        "Ei, e se eu puser papel-alumínio no roteador?",
+        "Meu neto diz que precisamos de mesh, o que é isso?",
+        "Dá para ligar a máquina de lavar no WiFi?",
+        "A que horas a Internet é mais rápida?",
+        "Podem vir no domingo às 7 da manhã?",
+        "O sinal não chega no quarto dos fundos, o de 50 metros",
+        "Meu cachorro late para o roteador, será a radiação?",
+        "Quero Internet sem cabos, sem antena e sem pagar",
+    ],
+}
 
 
 class NPCClient:
@@ -3323,7 +4000,8 @@ class NPCClient:
         self.x = x
         self.y = y
         self.in_window = in_window
-        self.line = random.choice(NPC_LINES)
+        self.window_dy = 0  # la ventana se dibuja en la fachada, bajo la losa
+        self.line = random.choice(NPC_LINES[current_language])
         self.skin_color = random.choice([
             (210, 180, 140), (180, 140, 100), (230, 200, 170),
             (160, 120, 80), (200, 170, 130), (240, 220, 200),
@@ -3345,6 +4023,7 @@ class NPCClient:
         self.bubble = None
         self.wave_phase = random.uniform(0, math.pi * 2)
         self.hair_style = random.choice(["short", "long", "bald", "spiky"])
+        self.poses = {}
 
     def check_proximity(self, player_x, player_y):
         dx = player_x - self.x
@@ -3352,18 +4031,18 @@ class NPCClient:
         dist = math.sqrt(dx * dx + dy * dy)
         if dist < self.speak_distance and not self.has_spoken:
             self.has_spoken = True
-            self.bubble = SpeechBubble(self.line, self.x, self.y - 30, BubbleType.SPEECH, 4.0)
+            self.bubble = SpeechBubble(self.line, self.x, self.y - 30 + self.window_dy * self.in_window, BubbleType.SPEECH, 4.0)
             return True
         return False
 
     def reset_dialog(self):
         self.has_spoken = False
-        self.line = random.choice(NPC_LINES)
+        self.line = random.choice(NPC_LINES[current_language])
 
     def update(self, dt):
         self.wave_phase += 0.03
         if self.bubble:
-            self.bubble.update(dt, self.x, self.y - 30)
+            self.bubble.update(dt, self.x, self.y - 30 + self.window_dy * self.in_window)
             if not self.bubble.visible:
                 self.bubble = None
 
@@ -3371,75 +4050,97 @@ class NPCClient:
         sx, sy = camera.world_to_screen(self.x, self.y)
         if sx < -60 or sx > WIDTH + 60:
             return
-        if self.in_window:
-            self._draw_in_window(surface, sx, sy)
-        else:
-            self._draw_on_roof(surface, sx, sy)
+        self._blit(surface, sx, sy)
         if self.bubble:
             self.bubble.draw(surface, camera)
+
+    def _blit(self, surface, sx, sy):
+        i = 0 if Motion.reduced else int(self.wave_phase / (math.pi / 4)) % 8   # 8 poses de saludo
+        if i not in self.poses:
+            self.poses[i] = self._pose(i)
+        surface.blit(self.poses[i], (sx - 30, sy - 60 + self.window_dy * self.in_window))
+
+    def _pose(self, i):
+        keep, self.wave_phase = self.wave_phase, i * math.pi / 4
+        spr = ink_sprite(lambda s: (self._draw_in_window if self.in_window else self._draw_on_roof)(s, 30, 60), 60, 70,
+                         CityArt.current().look["light"])
+        self.wave_phase = keep
+        return spr
 
     def _draw_on_roof(self, surface, sx, sy):
         outline = (30, 30, 30)
         head_y = sy - 36
         arm_wave = math.sin(self.wave_phase) * 4
-        pygame.draw.circle(surface, self.skin_color, (sx, head_y), 8)
-        pygame.draw.circle(surface, outline, (sx, head_y), 8, 2)
+        PEN.circle(surface, self.skin_color, (sx, head_y), 8)
+        PEN.circle(surface, outline, (sx, head_y), 8, 2)
         if self.hair_style == "short":
-            pygame.draw.arc(surface, self.hair_color, (sx - 8, head_y - 10, 16, 12), 0, math.pi, 4)
+            PEN.arc(surface, self.hair_color, (sx - 8, head_y - 10, 16, 12), 0, math.pi, 4)
         elif self.hair_style == "long":
-            pygame.draw.arc(surface, self.hair_color, (sx - 8, head_y - 10, 16, 12), 0, math.pi, 4)
-            pygame.draw.line(surface, self.hair_color, (sx - 7, head_y), (sx - 9, head_y + 10), 3)
-            pygame.draw.line(surface, self.hair_color, (sx + 7, head_y), (sx + 9, head_y + 10), 3)
+            PEN.arc(surface, self.hair_color, (sx - 8, head_y - 10, 16, 12), 0, math.pi, 4)
+            PEN.line(surface, self.hair_color, (sx - 7, head_y), (sx - 9, head_y + 10), 3)
+            PEN.line(surface, self.hair_color, (sx + 7, head_y), (sx + 9, head_y + 10), 3)
         elif self.hair_style == "spiky":
             for spike in range(5):
                 sa = math.pi * 0.3 + spike * math.pi * 0.1
-                pygame.draw.line(surface, self.hair_color,
+                PEN.line(surface, self.hair_color,
                                  (sx + int(math.cos(sa) * 6), head_y + int(math.sin(sa) * 6)),
                                  (sx + int(math.cos(sa) * 12), head_y + int(math.sin(sa) * 12) - 4), 2)
-        pygame.draw.circle(surface, outline, (sx - 3, head_y - 1), 2)
-        pygame.draw.circle(surface, outline, (sx + 3, head_y - 1), 2)
-        pygame.draw.line(surface, outline, (sx - 2, head_y + 3), (sx + 2, head_y + 3), 1)
+        PEN.circle(surface, outline, (sx - 3, head_y - 1), 2)
+        PEN.circle(surface, outline, (sx + 3, head_y - 1), 2)
+        PEN.line(surface, outline, (sx - 2, head_y + 3), (sx + 2, head_y + 3), 1)
         body_top = sy - 26
         body_bot = sy - 10
-        pygame.draw.rect(surface, self.shirt_color, (sx - 7, body_top, 14, body_bot - body_top))
-        pygame.draw.rect(surface, outline, (sx - 7, body_top, 14, body_bot - body_top), 2)
-        pygame.draw.line(surface, self.skin_color, (sx - 7, body_top + 3),
+        PEN.rect(surface, self.shirt_color, (sx - 7, body_top, 14, body_bot - body_top))
+        PEN.rect(surface, outline, (sx - 7, body_top, 14, body_bot - body_top), 2)
+        PEN.line(surface, self.skin_color, (sx - 7, body_top + 3),
                          (sx - 12, body_top + 10 + int(arm_wave)), 4)
-        pygame.draw.line(surface, outline, (sx - 7, body_top + 3),
+        PEN.line(surface, outline, (sx - 7, body_top + 3),
                          (sx - 12, body_top + 10 + int(arm_wave)), 2)
-        pygame.draw.line(surface, self.skin_color, (sx + 7, body_top + 3),
+        PEN.line(surface, self.skin_color, (sx + 7, body_top + 3),
                          (sx + 12, body_top + 10 - int(arm_wave)), 4)
-        pygame.draw.line(surface, outline, (sx + 7, body_top + 3),
+        PEN.line(surface, outline, (sx + 7, body_top + 3),
                          (sx + 12, body_top + 10 - int(arm_wave)), 2)
-        pygame.draw.line(surface, self.pants_color, (sx - 3, body_bot), (sx - 4, sy - 2), 5)
-        pygame.draw.line(surface, self.pants_color, (sx + 3, body_bot), (sx + 4, sy - 2), 5)
-        pygame.draw.line(surface, outline, (sx - 3, body_bot), (sx - 4, sy - 2), 2)
-        pygame.draw.line(surface, outline, (sx + 3, body_bot), (sx + 4, sy - 2), 2)
-        pygame.draw.rect(surface, (60, 50, 40), (sx - 6, sy - 4, 5, 4))
-        pygame.draw.rect(surface, (60, 50, 40), (sx + 1, sy - 4, 5, 4))
+        PEN.line(surface, self.pants_color, (sx - 3, body_bot), (sx - 4, sy - 2), 5)
+        PEN.line(surface, self.pants_color, (sx + 3, body_bot), (sx + 4, sy - 2), 5)
+        PEN.line(surface, outline, (sx - 3, body_bot), (sx - 4, sy - 2), 2)
+        PEN.line(surface, outline, (sx + 3, body_bot), (sx + 4, sy - 2), 2)
+        PEN.rect(surface, (60, 50, 40), (sx - 6, sy - 4, 5, 4))
+        PEN.rect(surface, (60, 50, 40), (sx + 1, sy - 4, 5, 4))
 
     def _draw_in_window(self, surface, sx, sy):
         outline = (30, 30, 30)
         win_w = 36
         win_h = 40
-        pygame.draw.rect(surface, (60, 70, 90), (sx - win_w // 2, sy - win_h, win_w, win_h))
-        pygame.draw.rect(surface, (180, 160, 120), (sx - win_w // 2 - 3, sy - win_h - 3,
+        PEN.rect(surface, (60, 70, 90), (sx - win_w // 2, sy - win_h, win_w, win_h))
+        PEN.rect(surface, (180, 160, 120), (sx - win_w // 2 - 3, sy - win_h - 3,
                                                      win_w + 6, win_h + 6), 3)
-        pygame.draw.line(surface, (180, 160, 120), (sx, sy - win_h), (sx, sy), 2)
+        PEN.line(surface, (180, 160, 120), (sx, sy - win_h), (sx, sy), 2)
         head_y = sy - win_h // 2 - 4
-        pygame.draw.circle(surface, self.skin_color, (sx, head_y), 7)
-        pygame.draw.circle(surface, outline, (sx, head_y), 7, 2)
+        PEN.circle(surface, self.skin_color, (sx, head_y), 7)
+        PEN.circle(surface, outline, (sx, head_y), 7, 2)
         if self.hair_style != "bald":
-            pygame.draw.arc(surface, self.hair_color, (sx - 7, head_y - 9, 14, 10), 0, math.pi, 3)
-        pygame.draw.circle(surface, outline, (sx - 2, head_y - 1), 1)
-        pygame.draw.circle(surface, outline, (sx + 2, head_y - 1), 1)
+            PEN.arc(surface, self.hair_color, (sx - 7, head_y - 9, 14, 10), 0, math.pi, 3)
+        PEN.circle(surface, outline, (sx - 2, head_y - 1), 1)
+        PEN.circle(surface, outline, (sx + 2, head_y - 1), 1)
         body_y = head_y + 8
-        pygame.draw.rect(surface, self.shirt_color, (sx - 6, body_y, 12, 12))
+        PEN.rect(surface, self.shirt_color, (sx - 6, body_y, 12, 12))
         arm_wave = math.sin(self.wave_phase) * 3
-        pygame.draw.line(surface, self.skin_color, (sx + 6, body_y + 2),
+        PEN.line(surface, self.skin_color, (sx + 6, body_y + 2),
                          (sx + 12, body_y - 2 + int(arm_wave)), 3)
-        pygame.draw.line(surface, outline, (sx + 6, body_y + 2),
+        PEN.line(surface, outline, (sx + 6, body_y + 2),
                          (sx + 12, body_y - 2 + int(arm_wave)), 1)
+
+
+class AurelioHelper(NPCClient):
+    """CAMBALACHE: Don Aurelio waits by the first antenna; talking to him restores health."""
+
+    def __init__(self, x, y):
+        super().__init__(x, y)
+        self.line = t("aurelio_tip")
+        self.sprite = DonAurelio()
+
+    def _blit(self, surface, sx, sy):
+        self.sprite.draw(surface, sx, sy, _STILL)
 
 
 # ============================================================
@@ -3452,9 +4153,8 @@ CITY_DATA = {
         "levels": (1, 3),
         "sky_top": (200, 220, 255),
         "sky_bot": (255, 200, 150),
-        "building_colors": [(180, 170, 160), (160, 155, 145), (140, 135, 128)],
         "weather": {"heat": True, "rain": 0.0, "wind": 0.5},
-        "competitor": "Telmex",
+        "competitor": "Tolmox",
         "special": "heat",
         "level_width": 3200,
         "time_limit": 180,
@@ -3466,9 +4166,8 @@ CITY_DATA = {
         "levels": (4, 6),
         "sky_top": (160, 170, 180),
         "sky_bot": (200, 195, 185),
-        "building_colors": [(170, 165, 155), (150, 148, 140), (130, 125, 120)],
         "weather": {"heat": False, "rain": 0.4, "wind": 0.3},
-        "competitor": "Megacable",
+        "competitor": "Megacobre",
         "special": "smog",
         "level_width": 3600,
         "time_limit": 180,
@@ -3480,9 +4179,8 @@ CITY_DATA = {
         "levels": (7, 9),
         "sky_top": (120, 180, 240),
         "sky_bot": (200, 220, 240),
-        "building_colors": [(190, 180, 160), (175, 165, 145), (160, 150, 135)],
         "weather": {"heat": True, "rain": 0.2, "wind": 0.4},
-        "competitor": "Telmex",
+        "competitor": "Tolmox",
         "special": "drones",
         "level_width": 3600,
         "time_limit": 170,
@@ -3494,9 +4192,8 @@ CITY_DATA = {
         "levels": (10, 12),
         "sky_top": (80, 200, 255),
         "sky_bot": (140, 230, 200),
-        "building_colors": [(200, 190, 170), (180, 175, 155), (220, 210, 190)],
         "weather": {"heat": True, "rain": 0.6, "wind": 0.6},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "vertical",
         "level_width": 3800,
         "time_limit": 170,
@@ -3508,9 +4205,8 @@ CITY_DATA = {
         "levels": (13, 15),
         "sky_top": (150, 160, 180),
         "sky_bot": (190, 185, 175),
-        "building_colors": [(160, 160, 165), (140, 140, 148), (120, 120, 130)],
         "weather": {"heat": False, "rain": 0.3, "wind": 0.3},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "skyscrapers",
         "level_width": 4000,
         "time_limit": 160,
@@ -3522,9 +4218,8 @@ CITY_DATA = {
         "levels": (16, 18),
         "sky_top": (200, 210, 240),
         "sky_bot": (240, 200, 160),
-        "building_colors": [(190, 185, 175), (170, 168, 160), (210, 200, 185)],
         "weather": {"heat": True, "rain": 0.1, "wind": 0.8},
-        "competitor": "ATT",
+        "competitor": "Big Telco",
         "special": "heat",
         "level_width": 4000,
         "time_limit": 160,
@@ -3536,9 +4231,8 @@ CITY_DATA = {
         "levels": (19, 21),
         "sky_top": (100, 140, 180),
         "sky_bot": (160, 180, 200),
-        "building_colors": [(175, 170, 160), (155, 150, 140), (195, 185, 170)],
         "weather": {"heat": False, "rain": 0.5, "wind": 0.4},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "altitude",
         "level_width": 4200,
         "time_limit": 150,
@@ -3550,9 +4244,8 @@ CITY_DATA = {
         "levels": (22, 24),
         "sky_top": (130, 170, 220),
         "sky_bot": (200, 210, 230),
-        "building_colors": [(185, 180, 170), (165, 160, 152), (200, 195, 185)],
         "weather": {"heat": False, "rain": 0.2, "wind": 1.2},
-        "competitor": "Claro",
+        "competitor": "Escuro",
         "special": "wind",
         "level_width": 4200,
         "time_limit": 150,
@@ -3564,9 +4257,8 @@ CITY_DATA = {
         "levels": (25, 27),
         "sky_top": (60, 180, 255),
         "sky_bot": (180, 240, 255),
-        "building_colors": [(220, 215, 205), (200, 200, 195), (240, 235, 225)],
         "weather": {"heat": True, "rain": 0.3, "wind": 0.6},
-        "competitor": "ATT",
+        "competitor": "Big Telco",
         "special": "hurricane",
         "level_width": 4500,
         "time_limit": 140,
@@ -3578,9 +4270,8 @@ CITY_DATA = {
         "levels": (28, 30),
         "sky_top": (30, 20, 50),
         "sky_bot": (80, 40, 100),
-        "building_colors": [(100, 95, 110), (80, 75, 90), (60, 55, 70)],
         "weather": {"heat": True, "rain": 0.7, "wind": 1.5},
-        "competitor": "Telmex",
+        "competitor": "Tolmox",
         "special": "all",
         "level_width": 5000,
         "time_limit": 120,
@@ -3620,8 +4311,6 @@ class Level:
         self.city_idx = 0
         self.level_num = 1
         self.time_limit = 180
-        self.bg_color_top = SKY_DAY
-        self.bg_color_bot = (200, 220, 240)
 
 
 class InstallPoint:
@@ -3644,35 +4333,52 @@ class InstallPoint:
         sx, sy = camera.world_to_screen(self.x, self.y)
         if sx < -60 or sx > WIDTH + 60:
             return
-        if self.completed:
-            pole_color = (100, 200, 100)
-            glow_color = SIGNAL_GOOD
-        else:
-            pole_color = (180, 180, 180)
-            glow_color = UI_ACCENT
-        pygame.draw.line(surface, pole_color, (sx, sy), (sx, sy - 50), 4)
-        pygame.draw.line(surface, pole_color, (sx - 12, sy - 45), (sx + 12, sy - 45), 3)
-        pygame.draw.line(surface, pole_color, (sx - 8, sy - 50), (sx + 8, sy - 50), 3)
-        pygame.draw.line(surface, pole_color, (sx - 4, sy - 55), (sx + 4, sy - 55), 3)
-        if not self.completed:
-            pulse = abs(math.sin(self.pulse_phase)) * 0.5 + 0.5
-            ring_r = int(15 + pulse * 10)
-            ring_surf = pygame.Surface((ring_r * 2 + 4, ring_r * 2 + 4), pygame.SRCALPHA)
-            alpha = int(100 * pulse)
-            pygame.draw.circle(ring_surf, (*glow_color, alpha), (ring_r + 2, ring_r + 2), ring_r, 2)
-            surface.blit(ring_surf, (sx - ring_r - 2, sy - 52 - ring_r - 2))
-            font = get_font(20)
-            prompt = font.render("E", True, glow_color)
-            surface.blit(prompt, (sx - prompt.get_width() // 2, sy - 70))
-        else:
-            for arc_i in range(3):
-                arc_r = 8 + arc_i * 6
-                arc_alpha = max(40, 120 - arc_i * 30)
-                arc_surf = pygame.Surface((arc_r * 2 + 4, arc_r * 2 + 4), pygame.SRCALPHA)
-                pygame.draw.arc(arc_surf, (*glow_color, arc_alpha),
-                                (2, 2, arc_r * 2, arc_r * 2),
-                                math.pi * 0.25, math.pi * 0.75, 2)
-                surface.blit(arc_surf, (sx - arc_r - 2, sy - 55 - arc_r - 2))
+        self.draw_mast(surface, sx, sy, self.completed, self.pulse_phase)
+
+    @classmethod
+    def draw_mast(cls, surface, sx, sy, completed, phase):
+        spr = _cached(("mount", completed), lambda: ink_sprite(lambda s: cls._mast(s, completed), 64, 84))
+        surface.blit(spr, (sx - 32, sy - 80))
+        now = 0.6 if Motion.reduced else phase
+        if not completed:
+            pulse = abs(math.sin(now)) * 0.5 + 0.5
+            r = int(17 + pulse * 9)
+            ring(surface, (214, 120, 255), (sx, sy - 54), r)
+            surface.blit(_cached(("key_e",), cls._keycap), (sx - 14, sy - 118 - int(pulse * 3)))
+        else:                                                               # enlace vivo: ondas que suben
+            for i in range(3):
+                k = int((now * 0.35 + i / 3) % 1 * 10)
+                arc = _cached(("wave", k), lambda: cls._wave(k / 10))
+                surface.blit(arc, (sx - 40, sy - 104), special_flags=pygame.BLEND_RGB_ADD)
+
+    @staticmethod
+    def _mast(s, completed):
+        body = (150, 236, 176) if completed else (214, 220, 232)
+        PEN.rect(s, (96, 102, 120), (22, 74, 20, 7))
+        PEN.rect(s, body, (30, 22, 5, 54))
+        PEN.rect(s, body, (18, 34, 28, 4))
+        for x in (15, 42):                                                  # sectoriales
+            PEN.rect(s, (246, 248, 252), (x, 22, 7, 26))
+            PEN.rect(s, (150, 160, 180), (x + 4, 23, 2, 24))
+        PEN.circle(s, (246, 248, 252), (32, 26), 8)
+        PEN.circle(s, SIGNAL_GOOD if completed else (180, 60, 255), (32, 26), 4)
+        PEN.rect(s, body, (31, 8, 3, 12))
+
+    @staticmethod
+    def _keycap():
+        s = pygame.Surface((28, 30), pygame.SRCALPHA)
+        pygame.draw.rect(s, (214, 120, 255), (0, 0, 28, 28), border_radius=6)
+        pygame.draw.rect(s, INK, (2, 2, 24, 22), border_radius=5)
+        txt = get_font(24).render("E", True, WHITE)
+        s.blit(txt, (14 - txt.get_width() // 2, 5))
+        return s.convert_alpha()
+
+    @staticmethod
+    def _wave(k):
+        s = pygame.Surface((80, 80))
+        c = tuple(int(v * (1 - k) * 0.9) for v in SIGNAL_GOOD)
+        pygame.draw.arc(s, c, (40 - 8 - k * 30, 50 - 8 - k * 30, 16 + k * 60, 16 + k * 60), math.pi * 0.2, math.pi * 0.8, 3)
+        return s.convert()
 
 
 class LevelGenerator:
@@ -3690,14 +4396,12 @@ class LevelGenerator:
         level.width = city["level_width"] + (level_num % 3) * 400
         level.height = 1200
         level.time_limit = city["time_limit"] - (level_num % 3) * 10
-        level.bg_color_top = city["sky_top"]
-        level.bg_color_bot = city["sky_bot"]
         level.spawn_x = 100
         level.spawn_y = 400
-        level.exit_x = level.width - 100
-        level.exit_y = 400
+        level.exit_x = level.width - 40  # más a la izquierda chocaría con otras plataformas
         difficulty = min(1.0, level_num / 30.0)
         ground_y = 650
+        level.exit_y = ground_y  # de pie sobre la última azotea
         level.platforms.append(Rooftop(0, ground_y, 300, 40))
         cursor_x = 300
         platform_idx = 0
@@ -3719,7 +4423,7 @@ class LevelGenerator:
             elif plat_type == "wet":
                 p = WetConcrete(cursor_x, plat_y, plat_w, 30)
             elif plat_type == "tower":
-                p = TowerStrut(cursor_x, plat_y, plat_w, 16)
+                p = TowerStrut(cursor_x, plat_y, cursor_x + plat_w, plat_y, 16)
             else:
                 p = AntennaMount(cursor_x, plat_y, plat_w, 24)
             level.platforms.append(p)
@@ -3778,13 +4482,12 @@ class LevelGenerator:
         npc_spacing = level.width / (num_npcs + 1)
         for ni in range(num_npcs):
             nx = int(npc_spacing * (ni + 1))
-            ny = ground_y
-            for p in level.platforms:
-                if p.rect.left <= nx <= p.rect.right:
-                    ny = p.rect.y
-                    break
-            in_win = self.rng.random() < 0.3
+            # la plataforma más cercana (sin gastar azar): en el aire parecían un apoyo
+            home = min(level.platforms, key=lambda p: max(p.rect.left - nx, nx - p.rect.right, 0))
+            nx, ny = max(home.rect.left + 28, min(home.rect.right - 28, nx)), home.rect.top
+            in_win = self.rng.random() < 0.3 and isinstance(home, (Rooftop, WetConcrete))   # ventana solo en fachada
             npc = NPCClient(nx, ny, in_window=in_win)
+            npc.window_dy = max(home.rect.height, 40) + 64                  # su globo queda bajo el filo de la losa
             level.npcs.append(npc)
         return level
 
@@ -3793,331 +4496,453 @@ class LevelGenerator:
 # SECTION 15: PARALLAX BACKGROUND SYSTEM
 # ============================================================
 class ParallaxBackground:
-    """Three-layer parallax scrolling background with city-specific landmarks."""
+    """Fondo por capas: cielo, nubes, sierra, ciudad lejana, ciudad media y primer plano, ya con bruma."""
 
     def __init__(self, city_idx=0):
         self.city_idx = city_idx
-        city = CITY_DATA.get(city_idx, CITY_DATA[0])
-        self.sky_top = city["sky_top"]
-        self.sky_bot = city["sky_bot"]
-        self.building_colors = city["building_colors"]
-        self.landmark = city["landmark"]
+        self.landmark = CITY_DATA.get(city_idx, CITY_DATA[0])["landmark"]
         self.far_buildings = self._generate_far_layer()
         self.mid_buildings = self._generate_mid_layer()
         self.near_details = self._generate_near_layer()
+        self.last_x = None
 
     def _generate_far_layer(self):
-        buildings = []
-        rng = random.Random(self.city_idx * 111 + 7)
-        x = 0
-        while x < 3000:
-            w = rng.randint(40, 120)
-            h = rng.randint(60, 200)
-            has_tank = rng.random() < 0.3
-            has_antenna = rng.random() < 0.25
-            has_crane = rng.random() < 0.1 and h > 140
-            facade_shade = rng.randint(-20, 20)
-            buildings.append((x, w, h, has_tank, has_antenna, has_crane, facade_shade))
-            x += w + rng.randint(5, 30)
-        return buildings
+        rng, out, x = random.Random(self.city_idx * 111 + 7), [], 0
+        while x < 2900:
+            w, h = rng.randint(40, 120), rng.randint(60, 200)
+            out.append((x, w, h, rng.random(), rng.randint(0, 1 << 30)))
+            x += w + rng.choice([-14, -6, 4, 26])
+        return out
 
     def _generate_mid_layer(self):
-        buildings = []
-        rng = random.Random(self.city_idx * 222 + 13)
-        x = 0
-        while x < 4000:
-            w = rng.randint(30, 90)
-            h = rng.randint(80, 260)
-            has_antenna = rng.random() < 0.3
-            has_balconies = rng.random() < 0.4
-            has_storefront = rng.random() < 0.5
-            facade_shade = rng.randint(-15, 15)
-            buildings.append((x, w, h, has_antenna, has_balconies, has_storefront, facade_shade))
-            x += w + rng.randint(8, 25)
-        return buildings
+        rng, out, x = random.Random(self.city_idx * 222 + 13), [], 0
+        while x < 3900:
+            w, h = rng.randint(52, 128), rng.randint(70, 250)
+            out.append((x, w, h, rng.random(), rng.randint(0, 1 << 30)))
+            x += w + rng.choice([-10, 6, 18, 46])
+        return out
 
     def _generate_near_layer(self):
-        details = []
-        rng = random.Random(self.city_idx * 333 + 19)
-        x = 0
-        while x < 5000:
-            kind = rng.choice(["pole", "sign", "bush", "wire"])
-            details.append((x, kind))
-            x += rng.randint(80, 250)
-        return details
+        rng, out, x = random.Random(self.city_idx * 333 + 19), [], 0
+        while x < 4900:
+            out.append((x, rng.choice(["pole", "pole", "tree", "tree", "dish"])))
+            x += rng.randint(90, 230)
+        return out
 
-    def _draw_sky(self, surface):
-        for row in range(0, HEIGHT, 4):
-            frac = row / HEIGHT
-            r = int(self.sky_top[0] + (self.sky_bot[0] - self.sky_top[0]) * frac)
-            g = int(self.sky_top[1] + (self.sky_bot[1] - self.sky_top[1]) * frac)
-            b = int(self.sky_top[2] + (self.sky_bot[2] - self.sky_top[2]) * frac)
-            r = max(0, min(255, r))
-            g = max(0, min(255, g))
-            b = max(0, min(255, b))
-            pygame.draw.rect(surface, (r, g, b), (0, row, WIDTH, 4))
+    # ---- horneado -----------------------------------------------------
+    STEPS = 7
 
-    def _draw_landmark(self, surface, cam_x):
-        lx = WIDTH // 2 - int(cam_x * 0.05)
-        if self.landmark == "cerro_silla":
-            base_y = 250
-            pts = [(lx - 180, base_y + 100), (lx - 80, base_y - 40), (lx - 20, base_y + 20),
-                   (lx + 40, base_y - 60), (lx + 120, base_y + 10), (lx + 180, base_y + 100)]
-            pygame.draw.polygon(surface, (80, 100, 70), pts)
-            pygame.draw.polygon(surface, (60, 80, 55), pts, 2)
-        elif self.landmark == "cdmx_skyline":
-            base_y = 280
-            towers = [(-100, 120), (-50, 90), (0, 150), (50, 100), (100, 130), (150, 80)]
-            for tx_off, th in towers:
-                tx = lx + tx_off
-                pygame.draw.rect(surface, (120, 115, 110), (tx - 12, base_y - th, 24, th))
-                pygame.draw.rect(surface, (100, 95, 90), (tx - 12, base_y - th, 24, th), 1)
-            pygame.draw.circle(surface, (140, 135, 125), (lx, base_y - 160), 20)
-            pygame.draw.circle(surface, (120, 115, 105), (lx, base_y - 160), 20, 2)
-        elif self.landmark == "cristo":
-            base_y = 220
-            pygame.draw.polygon(surface, (60, 120, 60),
-                                [(lx - 60, base_y + 80), (lx, base_y - 20), (lx + 60, base_y + 80)])
-            body_x = lx
-            body_y = base_y - 10
-            pygame.draw.rect(surface, (210, 210, 200), (body_x - 4, body_y - 40, 8, 35))
-            pygame.draw.line(surface, (210, 210, 200), (body_x - 30, body_y - 30),
-                             (body_x + 30, body_y - 30), 6)
-            pygame.draw.circle(surface, (210, 210, 200), (body_x, body_y - 44), 7)
-        elif self.landmark == "obelisco":
-            base_y = 300
-            ob_x = lx
-            pygame.draw.polygon(surface, (200, 195, 185),
-                                [(ob_x - 12, base_y), (ob_x - 6, base_y - 140),
-                                 (ob_x + 6, base_y - 140), (ob_x + 12, base_y)])
-            pygame.draw.polygon(surface, (170, 165, 155),
-                                [(ob_x - 6, base_y - 140), (ob_x, base_y - 155),
-                                 (ob_x + 6, base_y - 140)])
-            pygame.draw.polygon(surface, (150, 145, 135),
-                                [(ob_x - 12, base_y), (ob_x - 6, base_y - 140),
-                                 (ob_x + 6, base_y - 140), (ob_x + 12, base_y)], 2)
-        elif self.landmark == "gdl_cathedral":
-            base_y = 280
-            pygame.draw.rect(surface, (180, 160, 120), (lx - 50, base_y - 80, 100, 80))
-            pygame.draw.polygon(surface, (190, 170, 130),
-                                [(lx - 20, base_y - 80), (lx - 15, base_y - 130), (lx - 10, base_y - 80)])
-            pygame.draw.polygon(surface, (190, 170, 130),
-                                [(lx + 10, base_y - 80), (lx + 15, base_y - 130), (lx + 20, base_y - 80)])
-            pygame.draw.rect(surface, (100, 80, 50), (lx - 10, base_y - 40, 20, 40))
-        elif self.landmark == "sp_skyline":
-            base_y = 260
-            towers = [(-120, 180), (-70, 140), (-20, 200), (30, 160), (80, 190), (130, 150)]
-            for tx_off, th in towers:
-                tx = lx + tx_off
-                c = 110 + (tx_off % 30)
-                pygame.draw.rect(surface, (c, c - 5, c - 10), (tx - 15, base_y - th, 30, th))
-                for wy in range(base_y - th + 10, base_y, 15):
-                    pygame.draw.rect(surface, (160, 180, 200), (tx - 10, wy, 6, 8))
-                    pygame.draw.rect(surface, (160, 180, 200), (tx + 4, wy, 6, 8))
-        elif self.landmark == "dallas_skyline":
-            base_y = 270
-            pygame.draw.rect(surface, (130, 140, 155), (lx - 20, base_y - 180, 40, 180))
-            pygame.draw.polygon(surface, (150, 160, 175),
-                                [(lx - 25, base_y - 180), (lx, base_y - 210), (lx + 25, base_y - 180)])
-            for off in [-80, -50, 40, 70]:
-                h = 80 + abs(off) % 50
-                pygame.draw.rect(surface, (120, 125, 135), (lx + off - 12, base_y - h, 24, h))
-        elif self.landmark == "bogota_skyline":
-            base_y = 260
-            for mi in range(5):
-                mx = lx - 100 + mi * 50
-                mh = 60 + (mi * 23) % 40
-                pygame.draw.polygon(surface, (70, 100, 60),
-                                    [(mx - 30, base_y), (mx, base_y - mh), (mx + 30, base_y)])
-            pygame.draw.rect(surface, (150, 145, 135), (lx - 10, base_y - 120, 20, 120))
-        elif self.landmark == "miami_skyline":
-            base_y = 280
-            colors = [(200, 220, 240), (180, 210, 230), (220, 200, 210)]
-            for ti, (tx_off, th) in enumerate([(-90, 140), (-30, 170), (30, 130), (90, 150)]):
-                c = colors[ti % len(colors)]
-                pygame.draw.rect(surface, c, (lx + tx_off - 15, base_y - th, 30, th), border_radius=3)
-            pygame.draw.rect(surface, (0, 120, 200), (0, base_y + 20, WIDTH, 40))
-        elif self.landmark == "final_tower":
-            base_y = 240
-            pygame.draw.rect(surface, (60, 20, 80), (lx - 25, base_y - 200, 50, 200))
-            pygame.draw.rect(surface, (80, 30, 100), (lx - 35, base_y - 220, 70, 30))
-            for ring in range(5):
-                ry = base_y - 220 - ring * 8
-                rr = 8 + ring * 3
-                pygame.draw.circle(surface, (180, 0, 255), (lx, ry), rr, 2)
-            pygame.draw.line(surface, (200, 50, 50), (lx, base_y - 220), (lx, base_y - 260), 3)
-            pygame.draw.circle(surface, (255, 50, 50), (lx, base_y - 264), 5)
+    def bake(self):
+        """Hornea la ciudad pieza por pieza y entrega el avance 0..1. Quien la retome sigue donde se quedó."""
+        art = self.art = CityArt.active = CityArt.get(self.city_idx)
+        if art.steps is None:
+            art.steps = self._layers(art)
+        yield from art.steps
 
-    def _draw_far_layer(self, surface, cam_x):
-        offset = int(cam_x * 0.2) % 3000
-        col = self.building_colors[0] if self.building_colors else (120, 115, 110)
-        base_y = HEIGHT - 100
-        for bx, bw, bh, has_tank, has_antenna, has_crane, facade_shade in self.far_buildings:
-            sx = bx - offset
-            if sx > WIDTH + bw:
-                sx -= 3000
-            if sx < -bw:
-                sx += 3000
-            if -bw <= sx <= WIDTH + bw:
-                # Building body with varied facade color
-                bc = tuple(max(0, min(255, c - 30 + facade_shade)) for c in col)
-                pygame.draw.rect(surface, bc, (sx, base_y - bh, bw, bh))
-                # Darker right edge for depth
-                edge_dark = tuple(max(0, c - 15) for c in bc)
-                pygame.draw.rect(surface, edge_dark, (sx + bw - 4, base_y - bh, 4, bh))
-                # Top edge highlight
-                edge_light = tuple(min(255, c + 10) for c in bc)
-                pygame.draw.line(surface, edge_light, (sx, base_y - bh), (sx + bw, base_y - bh), 1)
-                # Window lights (small yellow dots)
-                win_rng = random.Random(int(bx * 7 + bh))
-                for wy in range(base_y - bh + 8, base_y - 4, 12):
-                    for wx in range(sx + 4, sx + bw - 4, 10):
-                        if win_rng.random() > 0.5:
-                            wc = (200, 195, 140) if win_rng.random() > 0.3 else (100, 100, 110)
-                            pygame.draw.rect(surface, wc, (wx, wy, 4, 5))
-                # Rooftop water tank
-                if has_tank:
-                    tank_x = sx + bw // 3
-                    pygame.draw.rect(surface, (90, 85, 80), (tank_x, base_y - bh - 10, 10, 10))
-                    pygame.draw.rect(surface, (70, 65, 60), (tank_x, base_y - bh - 10, 10, 10), 1)
-                # Antenna mast
-                if has_antenna:
-                    ant_x = sx + bw // 2
-                    pygame.draw.line(surface, (140, 140, 140), (ant_x, base_y - bh), (ant_x, base_y - bh - 18), 1)
-                    pygame.draw.line(surface, (140, 140, 140), (ant_x - 4, base_y - bh - 14), (ant_x + 4, base_y - bh - 14), 1)
-                # Crane silhouette on tall buildings
-                if has_crane:
-                    cr_x = sx + bw - 8
-                    cr_top = base_y - bh - 25
-                    pygame.draw.line(surface, (100, 95, 90), (cr_x, base_y - bh), (cr_x, cr_top), 2)
-                    pygame.draw.line(surface, (100, 95, 90), (cr_x - 20, cr_top), (cr_x + 15, cr_top), 2)
-                    pygame.draw.line(surface, (100, 95, 90), (cr_x + 15, cr_top), (cr_x + 15, cr_top + 8), 1)
+    def _layers(self, art):
+        look, rng = art.look, np.random.default_rng(self.city_idx * 991 + 5)
+        art.sky, art.haze, art.far_air = _bake_sky(look, rng)
+        yield 1 / self.STEPS
+        for i, (cover, y, hh) in enumerate(look["clouds"]):
+            art.clouds.append((_bake_clouds(look, cover, hh, art.haze, rng, i == 0), y, (0.03, 0.08)[i], (3.0, 7.0)[i]))
+            yield (2 + i) / self.STEPS
+        art.ridge = self._bake_ridge(art)
+        yield 4 / self.STEPS
+        art.far = self._bake_buildings(art, self.far_buildings, 3000, 300, 0.95, far=True)
+        yield 5 / self.STEPS
+        art.mid = self._bake_buildings(art, self.mid_buildings, 4000, 330, 0.62, far=False)
+        yield 6 / self.STEPS
+        g = np.linspace(0, 1, 150, dtype=np.float32) ** 1.6
+        art.floor = pygame.Surface((WIDTH, 150), pygame.SRCALPHA)             # niebla del vacío
+        art.floor.fill(tuple(int(v) for v in art.haze))
+        pa = pygame.surfarray.pixels_alpha(art.floor)
+        pa[:] = (g * 235)[None, :]
+        del pa
+        art.near, art.near_blur = self._bake_near(art)
+        yield 1.0
 
-    def _draw_mid_layer(self, surface, cam_x):
-        offset = int(cam_x * 0.5) % 4000
-        col = self.building_colors[1] if len(self.building_colors) > 1 else (100, 95, 90)
-        base_y = HEIGHT - 60
-        for bx, bw, bh, has_ant, has_balconies, has_storefront, facade_shade in self.mid_buildings:
-            sx = bx - offset
-            if sx > WIDTH + bw:
-                sx -= 4000
-            if sx < -bw:
-                sx += 4000
-            if -bw <= sx <= WIDTH + bw:
-                # Building body with varied color
-                bc = tuple(max(0, min(255, c + facade_shade)) for c in col)
-                pygame.draw.rect(surface, bc, (sx, base_y - bh, bw, bh))
-                # Right side shadow for depth
-                side_dark = tuple(max(0, c - 20) for c in bc)
-                pygame.draw.rect(surface, side_dark, (sx + bw - 5, base_y - bh, 5, bh))
-                # Outline
-                outline_c = tuple(max(0, c - 15) for c in bc)
-                pygame.draw.rect(surface, outline_c, (sx, base_y - bh, bw, bh), 1)
-                # Roof ledge
-                ledge_c = tuple(min(255, c + 10) for c in bc)
-                pygame.draw.rect(surface, ledge_c, (sx - 1, base_y - bh - 2, bw + 2, 3))
-                # Windows with deterministic randomness
-                win_rng = random.Random(int(bx * 13 + bh * 3))
-                for wy in range(base_y - bh + 8, base_y - 5, 14):
-                    for wx in range(sx + 4, sx + bw - 4, 10):
-                        is_lit = win_rng.random() > 0.4
-                        if is_lit:
-                            win_c = (220, 215, 170) if win_rng.random() > 0.3 else (180, 200, 230)
-                        else:
-                            win_c = (60, 65, 75)
-                        pygame.draw.rect(surface, win_c, (wx, wy, 5, 7))
-                        pygame.draw.rect(surface, (50, 55, 60), (wx, wy, 5, 7), 1)
-                # Balconies
-                if has_balconies:
-                    for by_off in range(base_y - bh + 20, base_y - 20, 28):
-                        for bx_off in range(sx + 3, sx + bw - 10, 18):
-                            pygame.draw.rect(surface, (80, 80, 85), (bx_off, by_off, 12, 2))
-                            pygame.draw.line(surface, (90, 90, 95), (bx_off, by_off), (bx_off, by_off + 6), 1)
-                            pygame.draw.line(surface, (90, 90, 95), (bx_off + 12, by_off), (bx_off + 12, by_off + 6), 1)
-                            pygame.draw.line(surface, (90, 90, 95), (bx_off, by_off + 6), (bx_off + 12, by_off + 6), 1)
-                # Storefront at ground level
-                if has_storefront and bh > 60:
-                    store_y = base_y - 18
-                    store_w = min(bw - 6, 30)
-                    store_x = sx + 3
-                    # Awning
-                    pygame.draw.rect(surface, (160, 60, 60), (store_x, store_y - 4, store_w, 4))
-                    # Store window
-                    pygame.draw.rect(surface, (180, 210, 240), (store_x + 2, store_y, store_w - 4, 14))
-                    pygame.draw.rect(surface, (60, 60, 60), (store_x + 2, store_y, store_w - 4, 14), 1)
-                    # Door
-                    pygame.draw.rect(surface, (80, 60, 40), (store_x + store_w + 2, store_y + 2, 8, 14))
-                # Antenna
-                if has_ant:
-                    ant_x = sx + bw // 2
-                    pygame.draw.line(surface, (160, 160, 160), (ant_x, base_y - bh),
-                                     (ant_x, base_y - bh - 20), 2)
-                    pygame.draw.line(surface, (160, 160, 160), (ant_x - 5, base_y - bh - 16),
-                                     (ant_x + 5, base_y - bh - 16), 1)
-                    pygame.draw.line(surface, (160, 160, 160), (ant_x - 3, base_y - bh - 12),
-                                     (ant_x + 3, base_y - bh - 12), 1)
+    def _bake_ridge(self, art):
+        """Sierra: perfil por puntos + ruido, relieve iluminado como un mapa de alturas."""
+        w, h = WIDTH + 260, 420
+        rng = np.random.default_rng(self.city_idx * 17 + 3)
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        px, pa = pygame.surfarray.pixels3d(surf), pygame.surfarray.pixels_alpha(surf)
+        x, y = np.arange(w), np.arange(h, dtype=np.float32)[None, :]
+        profiles = RIDGES[self.landmark]
+        side = 1 if art.look["sun"][0] < 0 else -1
+        for pts, rough, depth, rock, green in profiles:
+            line = np.interp(x, [p[0] * w for p in pts], [p[1] * h for p in pts]).astype(np.float32)
+            line = line - (_fbm((w, 1), (14, 1), rng, 6)[:, 0] - 0.5) * rough * 2
+            line = line + np.abs(_fbm((w, 1), (60, 1), rng, 4)[:, 0] * 2 - 1) * rough * 0.55      # crestas quebradas
+            below = np.clip(y - line[:, None], 0, None)
+            # espolones que bajan de la cresta: ruido estirado a lo largo de la pendiente
+            spur = _fbm((w, h), (26, 3), rng, 6)
+            sh = np.clip((np.roll(line, 26) - line) * 0.10 * side, -9, 9)
+            hgt = np.abs(spur * 2 - 1) * 34 + _fbm((w, h), (60, 34), rng, 3) * 9
+            hgt = hgt + np.roll(hgt, 7, 0) * 0.3 + sh[:, None]
+            gx, gy = np.gradient(hgt)
+            facet = np.gradient(line)[:, None] * side * 0.34
+            fog_far, light = art.fog_at(depth), np.array(art.look["light"], np.float32)
+            air = np.float32(art.far_air * 0.62 + art.haze * 0.38)            # lo muy lejano se tiñe de cielo
+            for x0 in range(0, w, 220):                                      # por franjas: menos memoria de golpe
+                k = slice(x0, x0 + 220)
+                bl, dy = below[k], y - line[k, None]
+                lit = np.clip(0.50 + facet[k] + (gx[k] * side + gy[k] * 0.5) * 0.24, 0.10, 1.15)[..., None]
+                veg = np.clip((bl - 26) / 90 + (spur[k] - 0.5) * 1.6, 0, 1)[..., None]
+                alb = np.array(rock, np.float32) * (1 - veg) + np.array(green, np.float32) * veg
+                col = alb * (lit * light * 1.25 + 0.30 * np.array([0.72, 0.84, 1.15], np.float32) * (1.1 - lit))
+                fog = np.clip(fog_far + (bl / h) * 0.75, 0, 0.97)[..., None]
+                t = np.clip(bl / h * 1.5, 0, 1)[..., None]
+                col = col * (1 - fog) + (air * (1 - t) + art.haze * t) * fog
+                crest = np.clip(1 - np.abs(dy - 1) / 1.6, 0, 1)[..., None] * np.clip(0.4 + facet[k] * 2, 0, 1)[..., None]
+                col = col + crest * light * 70
+                cover = np.clip(dy + 0.5, 0, 1)
+                px[k] = np.clip(px[k] * (1 - cover[..., None]) + col * cover[..., None], 0, 255)
+                pa[k] = np.maximum(pa[k], cover * 255)
+        del px, pa
+        mark = LANDMARKS.get(self.landmark)
+        if mark:
+            m = _paint_landmark(art, mark)
+            surf.blit(m, (w // 2 - 50 - m.get_width() // 2, 372 - 340))
+        return surf.convert_alpha()
 
-    def _draw_near_layer(self, surface, cam_x):
-        offset = int(cam_x * 0.8) % 5000
-        base_y = HEIGHT - 30
-        for dx, kind in self.near_details:
-            sx = dx - offset
-            if sx > WIDTH + 40:
-                sx -= 5000
-            if sx < -40:
-                sx += 5000
-            if -40 <= sx <= WIDTH + 40:
-                if kind == "pole":
-                    # Utility pole with crossarm and insulators
-                    pygame.draw.line(surface, (90, 75, 60), (sx, base_y), (sx, base_y - 60), 4)
-                    pygame.draw.line(surface, (100, 85, 70), (sx - 1, base_y), (sx - 1, base_y - 60), 1)
-                    pygame.draw.line(surface, (85, 75, 60), (sx - 18, base_y - 55),
-                                     (sx + 18, base_y - 55), 3)
-                    # Insulators
-                    for ix in [-14, -6, 6, 14]:
-                        pygame.draw.circle(surface, (120, 140, 130), (sx + ix, base_y - 55), 2)
-                    # Ground base
-                    pygame.draw.rect(surface, (70, 60, 50), (sx - 4, base_y - 2, 8, 4))
-                elif kind == "sign":
-                    # Street sign on post
-                    pygame.draw.line(surface, (80, 80, 80), (sx, base_y), (sx, base_y - 35), 3)
-                    pygame.draw.rect(surface, (50, 100, 50), (sx - 12, base_y - 35, 24, 16))
-                    pygame.draw.rect(surface, (40, 80, 40), (sx - 12, base_y - 35, 24, 16), 1)
-                    # Text line on sign
-                    pygame.draw.line(surface, (200, 200, 200), (sx - 8, base_y - 28), (sx + 8, base_y - 28), 1)
-                    pygame.draw.line(surface, (200, 200, 200), (sx - 6, base_y - 25), (sx + 6, base_y - 25), 1)
-                elif kind == "bush":
-                    # Multi-layered bush
-                    pygame.draw.ellipse(surface, (35, 70, 35), (sx - 14, base_y - 12, 28, 16))
-                    pygame.draw.ellipse(surface, (45, 85, 40), (sx - 10, base_y - 14, 20, 14))
-                    pygame.draw.ellipse(surface, (50, 95, 45), (sx - 6, base_y - 16, 14, 10))
-                    # Shadow beneath
-                    shadow = pygame.Surface((24, 4), pygame.SRCALPHA)
-                    shadow.fill((0, 0, 0, 30))
-                    surface.blit(shadow, (sx - 12, base_y - 2))
-                elif kind == "wire":
-                    # Catenary wire with slight sag
-                    for wi in range(60):
-                        t = wi / 60.0
-                        wx = sx - 30 + wi
-                        sag = 4 * math.sin(t * math.pi)
-                        wy = base_y - 50 + sag + (t * 5)
-                        surface.set_at((int(wx), int(wy)), (55, 55, 55))
-                    # Second wire slightly below
-                    for wi in range(60):
-                        t = wi / 60.0
-                        wx = sx - 30 + wi
-                        sag = 3 * math.sin(t * math.pi)
-                        wy = base_y - 46 + sag + (t * 5)
-                        surface.set_at((int(wx), int(wy)), (50, 50, 50))
+    def _bake_buildings(self, art, items, period, h, depth, far):
+        """Franja opaca con color clave: se copia tan rápido como un rectángulo."""
+        look, key = art.look, KEY
+        strip = pygame.Surface((period, h)).convert()
+        strip.fill(key)
+        for x, bw, bh, kind, seed in items:
+            rng = random.Random(seed)
+            b = paint_backdrop(look, rng, bw, bh, kind, far)
+            _fog(b, art.haze, np.clip(art.fog_at(depth) + np.linspace(1, 0, b.get_height())[::-1] ** 2 * 0.42, 0, 0.96))
+            b.set_colorkey(key)
+            strip.blit(b, (x, h - b.get_height()))
+        strip.set_colorkey(key, pygame.RLEACCEL)
+        return strip
 
-    def draw(self, surface, camera):
-        self._draw_sky(surface)
-        cam_x = camera.x
-        self._draw_landmark(surface, cam_x)
-        self._draw_far_layer(surface, cam_x)
-        self._draw_mid_layer(surface, cam_x)
-        self._draw_near_layer(surface, cam_x)
+    def _bake_near(self, art):
+        """Siluetas cercanas y una copia con desenfoque horizontal para cuando la cámara corre."""
+        h = 170
+        s = pygame.Surface((5000, h), pygame.SRCALPHA)
+        c = tuple(int(a * 0.24 + b * 0.76) for a, b in zip(art.haze, INK))
+        poles = [x for x, k in self.near_details if k == "pole"]
+        for a, b in zip(poles, poles[1:]):
+            for dy, sag in ((26, 22), (31, 25), (44, 18)):
+                pygame.draw.aalines(s, c, False, [(a + (b - a) * i / 24, dy + math.sin(i / 24 * math.pi) * sag) for i in range(25)])
+        for x, kind in self.near_details:
+            rng = random.Random(x)
+            if kind == "pole":
+                pygame.draw.polygon(s, c, [(x - 3, 14), (x + 3, 14), (x + 5, h), (x - 5, h)])
+                for y, r in ((24, 24), (42, 16)):
+                    pygame.draw.rect(s, c, (x - r, y, r * 2, 4))
+                    for ix in range(-r + 2, r, 11):
+                        pygame.draw.rect(s, c, (x + ix, y - 6, 4, 6))
+                pygame.draw.rect(s, c, (x + 4, 52, 13, 22), border_radius=3)       # transformador
+            elif kind == "tree":
+                top = rng.randint(58, 84)
+                pygame.draw.polygon(s, c, [(x - 3, h), (x + 3, h), (x + 1, top), (x - 1, top)])
+                for _ in range(26):
+                    a, r = rng.uniform(0, 6.28), rng.uniform(0, 1) ** 0.5
+                    pygame.draw.circle(s, c, (x + math.cos(a) * r * 34, top + math.sin(a) * r * 20), rng.randint(6, 12))
+            else:
+                pygame.draw.rect(s, c, (x - 2, 104, 4, h))
+                pygame.draw.circle(s, c, (x + 4, 96), 17, draw_top_right=False)
+                pygame.draw.aaline(s, c, (x + 4, 96), (x + 18, 80))
+        s = s.convert_alpha()
+        blur = pygame.transform.smoothscale(pygame.transform.smoothscale(s, (5000 // 14, h)), (5000, h)).convert_alpha()
+        return s, blur
+
+    # ---- por cuadro: solo copias --------------------------------------
+    def draw(self, surface, camera, wait=True):
+        """wait=False dibuja las capas que ya estén: así se arma la ciudad mientras carga."""
+        for _ in self.bake() if wait else ():
+            pass
+        art = CityArt.get(self.city_idx)
+        cx = camera.x
+        lift = (camera.y - 290) if camera.height == HEIGHT else 0
+        now = 0 if Motion.reduced else pygame.time.get_ticks() / 1000.0
+        if art.sky is None:
+            art.sky_draft = getattr(art, "sky_draft", None) or self._draft(art.look)
+        surface.blit(art.sky or art.sky_draft, (0, 0))
+        for surf, y, par, drift in art.clouds:
+            w = surf.get_width()
+            x = -int(cx * par + now * drift) % w
+            for px in (x - w, x):
+                if px < WIDTH and px + w > 0:
+                    surface.blit(surf, (px, y - 20 - int(lift * par * 0.5)))
+        if art.ridge:
+            surface.blit(art.ridge, (-min(260, int(cx * 0.05)), HORIZON - 372 - int(lift * 0.04)))
+        if art.far:
+            self._scroll(surface, art.far, cx * 0.2, HORIZON - 262 - int(lift * 0.08))
+            if CITY_DATA[self.city_idx]["weather"].get("heat") and not Motion.reduced:   # calor: solo tiembla lo lejano
+                for i, y in enumerate(range(HORIZON - 190, HORIZON - 40, 5)):
+                    off = round(math.sin(now * 5 + i * 0.9) * 0.4 + math.sin(now * 3.1 + i * 0.37) * 0.8)
+                    if off:
+                        surface.blit(surface.subsurface((0, y, WIDTH, 5)).copy(), (off, y))
+        if art.mid:
+            self._scroll(surface, art.mid, cx * 0.5, HORIZON - 236 - int(lift * 0.16))
+        dx = 0 if self.last_x is None else abs(cx - self.last_x)
+        self.last_x = cx
+        if art.near:
+            near = art.near_blur if dx > 8.5 and not Motion.reduced else art.near
+            self._scroll(surface, near, cx * 0.8, HEIGHT - 150 - int(lift * 0.3))
+            surface.blit(art.floor, (0, HEIGHT - 150))
+
+    @staticmethod
+    def _draft(look):
+        """Degradado con los dos colores de la ciudad: lo que se ve mientras se hornea el cielo."""
+        s = pygame.Surface((1, 2))
+        s.set_at((0, 0), look["tint"][0])
+        s.set_at((0, 1), look["tint"][1])
+        return pygame.transform.smoothscale(s, (WIDTH, HEIGHT)).convert()
+
+    @staticmethod
+    def _scroll(surface, strip, off, y):
+        w = strip.get_width()
+        x = -(int(off) % w)
+        surface.blit(strip, (x, y))
+        if x + w < WIDTH:
+            surface.blit(strip, (x + w, y))
+
+
+# Perfiles de cerros (x, y en fracción de capa), rugosidad, profundidad, roca, vegetación
+RIDGES = {
+    "cerro_silla": [
+        ([(0, .62), (.08, .50), (.16, .56), (.27, .43), (.36, .54), (.47, .47), (.60, .55), (.72, .46), (.84, .53), (.93, .42), (1, .5)],
+         26, 0.88, (150, 128, 130), (104, 116, 112)),
+        ([(0, .92), (.16, .84), (.25, .66), (.31, .42), (.352, .20), (.372, .125), (.388, .13), (.402, .19), (.42, .29), (.442, .335), (.462, .325),
+          (.482, .25), (.50, .13), (.514, .075), (.528, .09), (.552, .21), (.60, .40), (.66, .57), (.76, .76), (.90, .86), (1, .92)],
+         17, 0.66, (140, 112, 108), (84, 102, 84)),
+    ],
+    "cdmx_skyline": [([(0, .66), (.10, .56), (.20, .34), (.26, .22), (.31, .33), (.44, .58), (.58, .56), (.66, .42), (.71, .38), (.76, .42), (.80, .40), (.90, .58), (1, .66)],
+                      9, 0.95, (176, 176, 190), (120, 130, 140))],                                  # volcán y mujer dormida
+    "gdl_cathedral": [([(0, .74), (.2, .70), (.38, .62), (.52, .70), (.7, .60), (.86, .66), (1, .72)], 12, 0.80, (150, 140, 130), (96, 128, 92))],
+    "cristo": [([(0, .74), (.08, .60), (.16, .66), (.24, .50), (.33, .62), (.50, .70), (.70, .60), (1, .72)], 12, 0.85, (110, 128, 124), (76, 128, 104)),
+               ([(0, .98), (.13, .94), (.17, .60), (.195, .44), (.22, .43), (.25, .60), (.29, .92), (.36, .84), (.42, .60), (.455, .37), (.475, .33), (.50, .38), (.56, .66),
+                 (.66, .84), (.78, .70), (.88, .82), (1, .78)], 9, 0.40, (112, 118, 104), (52, 118, 74))],   # Pan de Azúcar y Corcovado
+    "sp_skyline": [([(0, .80), (.3, .76), (.6, .80), (1, .77)], 8, 0.92, (120, 120, 132), (104, 112, 118))],
+    "dallas_skyline": [([(0, .85), (.5, .84), (1, .86)], 3, 0.92, (150, 130, 110), (130, 128, 100))],
+    "bogota_skyline": [([(0, .36), (.10, .28), (.22, .40), (.34, .30), (.46, .20), (.55, .27), (.68, .16), (.80, .28), (.92, .20), (1, .30)], 18, 0.62, (112, 116, 108), (62, 104, 76)),
+                       ([(0, .70), (.15, .60), (.30, .66), (.42, .46), (.50, .37), (.58, .47), (.72, .66), (.86, .58), (1, .68)], 14, 0.38, (112, 104, 90), (48, 92, 60))],
+    "obelisco": [([(0, .86), (.5, .87), (1, .86)], 2, 0.95, (140, 146, 150), (120, 134, 130))],
+    "miami_skyline": [([(0, .885), (.5, .885), (1, .885)], 0.6, 0.55, (70, 150, 190), (60, 140, 186))],     # el mar
+    "final_tower": [([(0, .58), (.12, .44), (.22, .54), (.34, .36), (.46, .52), (.60, .40), (.74, .54), (.88, .38), (1, .50)], 24, 0.60, (96, 70, 120), (76, 52, 104))],
+}
+
+# Hitos: (profundidad, piezas). Lienzo de 560x340 con la base en y=340 y el eje en x=280.
+# P polígono, R rectángulo, C círculo, W retícula de ventanas (x, y, ancho, alto, paso x, paso y), M espejo de lo anterior
+LANDMARKS = {
+    "cerro_silla": (0.30, [("R", (214, 104, 62), (78, 92, 16, 248)), ("R", (158, 70, 52), (88, 92, 6, 248))]),        # Faro del Comercio
+    "cdmx_skyline": (0.34, [
+        ("R", (150, 158, 172), (262, 118, 36, 222)), ("R", (164, 172, 186), (266, 84, 28, 36)), ("R", (150, 158, 172), (270, 58, 20, 28)), ("R", (120, 128, 142), (275, 44, 10, 16)),
+        ("P", (170, 176, 188), [(279, 46), (281, 46), (280, 2)]), ("W", (92, 116, 140), (265, 90, 30, 246, 5, 7)),
+        ("R", (186, 168, 142), (388, 214, 92, 126)), ("C", (150, 104, 78), (434, 206, 34)), ("R", (186, 168, 142), (394, 206, 80, 12)), ("P", (150, 104, 78), [(430, 174), (438, 174), (434, 150)]),
+        ("P", (86, 74, 76), [(408, 340), (408, 268), (418, 246), (434, 236), (450, 246), (460, 268), (460, 340)]),
+        ("R", (190, 178, 158), (150, 150, 9, 190)), ("R", (206, 194, 170), (144, 142, 21, 9)), ("P", (236, 190, 70), [(154, 142), (140, 122), (150, 126), (154, 104), (158, 126), (168, 122)])]),
+    "gdl_cathedral": (0.30, [
+        ("R", (222, 198, 150), (206, 210, 148, 130)), ("P", (206, 180, 132), [(236, 210), (324, 210), (280, 176)]), ("C", (210, 150, 70), (280, 190, 26)),
+        ("R", (228, 206, 160), (208, 128, 30, 100)), ("P", (236, 178, 62), [(205, 130), (241, 130), (223, 22)]), ("P", (188, 128, 44), [(223, 130), (241, 130), (223, 22)]),
+        ("R", (150, 116, 84), (217, 142, 12, 22)), ("R", (150, 116, 84), (217, 176, 12, 22)), ("M",),
+        ("P", (112, 80, 60), [(268, 340), (268, 268), (280, 250), (292, 268), (292, 340)]), ("C", (120, 150, 176), (280, 226, 11))]),
+    "cristo": (0.22, [("P", (238, 236, 226), [(279, 128), (283, 82), (285, 72), (295, 72), (297, 82), (301, 128)]), ("P", (238, 236, 226), [(248, 72), (290, 67), (332, 72), (332, 78), (290, 82), (248, 78)]),
+        ("C", (238, 236, 226), (290, 60, 8)), ("R", (178, 176, 168), (278, 126, 24, 12))]),
+    "sp_skyline": (0.36, [
+        ("R", (190, 186, 190), (250, 150, 60, 190)), ("R", (204, 200, 204), (260, 92, 40, 60)), ("R", (190, 186, 190), (268, 58, 24, 36)), ("P", (150, 146, 156), [(277, 60), (283, 60), (280, 8)]),
+        ("W", (112, 116, 140), (254, 98, 52, 240, 7, 9)), ("P", (176, 170, 172), [(96, 200), (130, 190), (166, 200), (204, 192), (236, 202), (236, 340), (96, 340)]), ("W", (116, 116, 134), (98, 204, 136, 132, 200, 6)),
+        ("P", (214, 206, 190), [(398, 340), (430, 120), (438, 120), (412, 340)]), ("P", (214, 206, 190), [(478, 340), (446, 120), (438, 120), (464, 340)]), ("R", (214, 206, 190), (404, 250, 68, 8)),
+        ("F", (240, 212, 120), (438, 128, 340, 300, 9)), ("F", (240, 212, 120), (438, 128, 536, 300, 9))]),
+    "dallas_skyline": (0.34, [
+        ("P", (112, 134, 160), [(300, 340), (300, 86), (322, 50), (350, 40), (372, 66), (372, 340)]), ("W", (150, 196, 214), (303, 92, 66, 244, 9, 8)), ("L", (110, 255, 170), [(300, 340), (300, 86), (322, 50), (350, 40), (372, 66), (372, 340)]),
+        ("R", (150, 142, 140), (196, 138, 6, 202)), ("R", (150, 142, 140), (212, 138, 6, 202)), ("R", (176, 166, 158), (204, 130, 6, 210)), ("C", (126, 132, 150), (207, 112, 30)), ("D", (255, 226, 150), (207, 112, 30)),
+        ("P", (140, 126, 124), [(410, 340), (410, 170), (442, 120), (474, 170), (474, 340)]), ("W", (190, 170, 140), (414, 176, 56, 160, 8, 9))]),
+    "bogota_skyline": (0.24, [("R", (244, 240, 230), (308, 124, 40, 22)), ("P", (176, 84, 60), [(304, 126), (352, 126), (342, 112), (314, 112)]), ("R", (244, 240, 230), (300, 96, 13, 50)), ("P", (176, 84, 60), [(298, 98), (315, 98), (306, 80)]),
+        ("R", (164, 148, 140), (420, 92, 40, 248)), ("W", (108, 112, 128), (424, 98, 32, 240, 6, 200)), ("R", (200, 60, 60), (438, 66, 3, 28))]),
+    "obelisco": (0.26, [("P", (236, 230, 216), [(266, 340), (271, 64), (289, 64), (294, 340)]), ("P", (196, 188, 178), [(280, 64), (289, 64), (294, 340), (280, 340)]), ("P", (240, 236, 224), [(271, 64), (289, 64), (280, 34)]),
+        ("R", (92, 96, 108), (277, 74, 6, 8)), ("R", (206, 196, 178), (398, 224, 118, 116)), ("C", (98, 146, 132), (457, 214, 32)), ("P", (98, 146, 132), [(451, 184), (463, 184), (457, 146)]), ("R", (206, 196, 178), (422, 206, 70, 20)),
+        ("R", (214, 204, 188), (70, 196, 96, 144)), ("P", (92, 96, 112), [(66, 198), (170, 198), (152, 162), (84, 162)]), ("W", (120, 116, 118), (76, 206, 84, 130, 14, 18))]),
+    "miami_skyline": (0.26, [
+        ("R", (252, 214, 204), (108, 152, 96, 188)), ("R", (252, 230, 220), (144, 92, 24, 248)), ("R", (120, 232, 216), (152, 76, 8, 150)), ("W", (110, 150, 176), (112, 166, 88, 170, 15, 18)),
+        ("R", (196, 236, 226), (228, 120, 84, 220)), ("P", (196, 236, 226), [(228, 122), (312, 122), (296, 96), (244, 96)]), ("R", (255, 120, 170), (266, 70, 8, 110)), ("W", (110, 150, 176), (234, 134, 72, 202, 13, 16)),
+        ("R", (250, 236, 196), (338, 170, 104, 170)), ("R", (255, 176, 120), (338, 186, 104, 4)), ("R", (255, 176, 120), (338, 224, 104, 4)), ("R", (255, 176, 120), (338, 262, 104, 4)), ("W", (110, 150, 176), (344, 194, 92, 140, 15, 19)),
+        ("T", (56, 96, 84), (64, 340, 150)), ("T", (56, 96, 84), (478, 340, 176)), ("T", (56, 96, 84), (516, 340, 128))]),
+    "final_tower": (0.10, [
+        ("P", (70, 48, 104), [(222, 340), (252, 96), (308, 96), (338, 340)]), ("P", (46, 30, 78), [(280, 96), (308, 96), (338, 340), (280, 340)]), ("W", (232, 90, 190), (240, 116, 80, 220, 17, 22)),
+        ("P", (96, 64, 136), [(236, 98), (324, 98), (308, 72), (252, 72)]), ("R", (112, 76, 156), (268, 44, 24, 30)), ("P", (140, 100, 184), [(276, 46), (284, 46), (280, 0)]),
+        ("L", (255, 96, 200), [(236, 98), (324, 98), (308, 72), (252, 72), (236, 98)]), ("D", (120, 255, 230), (280, 86, 40)), ("C", (255, 70, 90), (280, 6, 6))]),
+}
+
+
+def _paint_landmark(art, mark):
+    """Interpreta la lista de piezas a 2x, la ilumina del lado del sol y la mete en la bruma."""
+    depth, parts = mark
+    big = pygame.Surface((1120, 680), pygame.SRCALPHA)
+    D = pygame.draw
+    up = lambda p: (p[0] * 2, p[1] * 2)
+    for op, *a in parts:
+        if op == "P":
+            D.polygon(big, a[0], [up(p) for p in a[1]])
+        elif op == "R":
+            D.rect(big, a[0], [v * 2 for v in a[1]])
+        elif op == "C":
+            D.circle(big, a[0], up(a[1]), a[1][2] * 2)
+        elif op == "D":                                                     # esfera de luces
+            cx, cy, r = a[1]
+            for i in range(-3, 4):
+                for j in range(-5, 6):
+                    y, x = i / 4 * r, math.sin(j / 5 * 1.45) * math.sqrt(max(0, 1 - (i / 4) ** 2)) * r
+                    D.circle(big, a[0], up((cx + x, cy + y)), 2)
+        elif op == "L":
+            D.lines(big, a[0], False, [up(p) for p in a[1]], 3)
+        elif op == "F":                                                     # abanico de tirantes
+            x0, y0, x1, y1, n = a[1]
+            for i in range(n):
+                k = i / n
+                D.aaline(big, a[0], up((x0, y0 + k * 110)), up((x0 + (x1 - x0) * (1 - k * 0.8), y1 - 50)))
+        elif op == "W":
+            x, y, w, h, sx, sy = a[1]
+            for yy in range(y, y + h - 3, sy):
+                for xx in range(x, x + w - 2, sx) if sx < w else (x,):
+                    D.rect(big, a[0], (xx * 2, yy * 2, 2 * max(2, int(min(sx, w + 4) * 0.55)), 2 * max(2, int(min(sy, h + 6) * 0.5))))
+        elif op == "T":                                                     # palmera
+            x, y, h = a[1]
+            pts = [(x + (i / 12) ** 2 * h * 0.10, y - i / 12 * h) for i in range(13)]
+            D.lines(big, a[0], False, [up(p) for p in pts], 9)
+            tx, ty = pts[-1]
+            for ang in (-170, -145, -115, -70, -35, -8, 14, 165):
+                r, q = math.radians(ang), []
+                for i in range(9):
+                    q.append(up((tx + math.cos(r) * i * 5.4, ty + math.sin(r) * i * 5.4 + (i / 8) ** 2 * 26)))
+                D.lines(big, a[0], False, q, 7)
+        elif op == "M":
+            half = big.subsurface((0, 0, 560, 680)).copy()
+            big.blit(pygame.transform.flip(half, True, False), (560, 0))
+    s = pygame.transform.smoothscale(big, (560, 340))
+    px = pygame.surfarray.pixels3d(s)
+    k = np.linspace(1.16, 0.80, 560, dtype=np.float32)
+    k = (k if art.look["sun"][0] < 0 else k[::-1])[:, None, None] * np.array(art.look["light"], np.float32) * 1.05
+    fog = np.clip(art.fog_at(depth) + np.linspace(0, 1, 340, dtype=np.float32) ** 2 * 0.35, 0, 0.92)[None, :, None]
+    air = np.array(art.far_air) * 0.5 + art.haze * 0.5
+    px[:] = np.clip(px * k * (1 - fog) + air * fog, 0, 255)
+    del px
+    return s
+
+
+def paint_backdrop(look, rng, w, h, kind, far):
+    """Edificio de fondo: material + ventanas + remate. Sin contorno: la tinta es solo de lo jugable."""
+    mat, col = rng.choice(look["walls"])
+    industrial = look["arch"] == "industrial"
+    if industrial and kind < 0.16:
+        return _paint_nave(look, rng, max(w, 110), min(h, 96))
+    if industrial and kind < 0.24:
+        return _paint_chimney(look, rng, h + 60)
+    office = kind > (0.72 if look["arch"] in ("tech", "corporativo", "torres") else 0.86)
+    if office:
+        mat, col, h = "glass", look["glass"], int(h * 1.18)
+    crown = 26
+    s = pygame.Surface((w, h + crown)).convert()
+    s.fill(KEY)
+    body = _tex_surf(mat, col, look, w, h, rng.randint(0, 6), 3 if far else 2).convert()
+    shade = np.ones((w, h), np.float32) * 0.92
+    lit_left = look["sun"][0] < 0
+    edge = np.linspace(1.12, 0.74, w, dtype=np.float32)
+    shade *= (edge if lit_left else edge[::-1])[:, None]
+    if not office:
+        _windows(body, look, rng, w, h, 5 if far else 7, 8 if far else 10, 13 if far else 17, 17 if far else 22)
+    else:                                                                   # el vidrio refleja el cielo
+        shade = shade * np.linspace(1.35, 0.8, h, dtype=np.float32)[None, :]
+    _mul(body, shade)
+    s.blit(body, (0, crown))
+    ledge = tuple(min(255, int(c * 1.12)) for c in col)
+    pygame.draw.rect(s, ledge, (0, crown - 3, w, 4))
+    dark = tuple(int(c * 0.5) for c in col)
+    arch, light = look["arch"], tuple(min(255, int(c * 1.18)) for c in col)
+    if not office and rng.random() < {"colonial": 0.35, "porteno": 0.40, "andino": 0.55, "artdeco": 0.50, "morro": 0.60}.get(arch, 0):
+        if arch in ("colonial", "porteno"):                                 # cúpula con linterna
+            tone, r = ((178, 112, 74) if arch == "colonial" else (104, 142, 134)), min(20, w // 3)
+            pygame.draw.circle(s, tone, (w // 2, crown - 2), r, draw_top_left=True, draw_top_right=True)
+            pygame.draw.circle(s, tuple(min(255, int(c * 1.3)) for c in tone), (w // 2 - r // 3, crown - 2), r // 2, draw_top_left=True)
+            pygame.draw.rect(s, light, (w // 2 - 3, max(0, crown - r - 7), 6, 7))
+        elif arch == "andino":                                              # techo a dos aguas de teja
+            pygame.draw.polygon(s, (150, 70, 52), [(0, crown), (w // 2, crown - 20), (w - 1, crown)])
+            pygame.draw.polygon(s, (190, 98, 70), [(0, crown), (w // 2, crown - 20), (w // 2, crown)])
+        elif arch == "artdeco":                                             # remate escalonado y aleta de neón
+            for i in range(3):
+                pygame.draw.rect(s, light, (w // 2 - 22 + i * 7, crown - 6 - i * 6, 44 - i * 14, 8))
+            pygame.draw.rect(s, rng.choice([(110, 255, 232), (255, 120, 186), (255, 206, 110)]), (w // 2 - 2, 2, 4, min(h, 90)))
+        else:                                                               # casas apiladas del morro
+            for i in range(0, w - 14, 17):
+                c = rng.choice(look["walls"])[1]
+                hh = rng.randint(10, 24)
+                pygame.draw.rect(s, c, (i, crown - hh, 17, hh))
+                pygame.draw.rect(s, tuple(int(v * 0.6) for v in c), (i, crown - hh, 17, 3))
+                pygame.draw.rect(s, (70, 84, 98), (i + 6, crown - hh + 6, 5, 5))
+        return s
+    top = rng.random()
+    if top < 0.35 and w > 44:                                               # tinaco
+        tx = rng.randint(6, w - 22)
+        pygame.draw.rect(s, (54, 56, 66), (tx, crown - 17, 15, 14), border_radius=3)
+        pygame.draw.rect(s, (96, 98, 110), (tx + 2, crown - 16, 3, 12))
+    elif top < 0.60:                                                        # antena
+        ax = rng.randint(6, w - 6)
+        pygame.draw.line(s, dark, (ax, crown - 3), (ax, 2), 2)
+        for i in range(3):
+            pygame.draw.line(s, dark, (ax - 6 + i * 2, 5 + i * 5), (ax + 6 - i * 2, 5 + i * 5), 1)
+    elif top < 0.80 and w > 50:                                             # cuarto de azotea
+        rx = rng.randint(4, w - 34)
+        s.blit(_tex_surf(mat, col, look, 28, 15, 2), (rx, crown - 17))
+        pygame.draw.rect(s, dark, (rx + 10, crown - 12, 7, 10))
+    else:                                                                   # varillas
+        for rx in range(4, w - 2, max(9, w // 6)):
+            pygame.draw.line(s, dark, (rx, crown - 3), (rx, crown - 10), 1)
+    return s
+
+
+def _windows(s, look, rng, w, h, ww, wh, sx, sy):
+    glass = look["glass"]
+    warm = (255, 214, 136)
+    m = (w - 6) % sx // 2 + 3
+    for y in range(9, h - wh - 2, sy):
+        for x in range(m + 2, w - ww - 2, sx):
+            r = rng.random()
+            g = 0.32 + 0.34 * rng.random()
+            c = tuple(int(a * (0.8 + 0.2 * rng.random())) for a in warm) if r < 0.22 else tuple(int(a * g) for a in glass)
+            pygame.draw.rect(s, c, (x, y, ww, wh))
+            pygame.draw.rect(s, tuple(int(v * 0.55) for v in c), (x, y, ww, max(1, wh // 5)))
+            pygame.draw.line(s, (226, 214, 200), (x - 1, y + wh), (x + ww, y + wh))
+
+
+def _paint_nave(look, rng, w, h):
+    """Nave industrial con techo diente de sierra."""
+    s = pygame.Surface((w, h + 26)).convert()
+    s.fill(KEY)
+    s.blit(_tex_surf("sheet", (150, 146, 142), look, w, h, 1), (0, 26))
+    n = max(2, w // 40)
+    for i in range(n):
+        x0, x1 = i * w // n, (i + 1) * w // n
+        pygame.draw.polygon(s, (112, 100, 98), [(x0, 27), (x0, 6), (x1, 27)])
+        pygame.draw.polygon(s, (196, 208, 214), [(x0, 25), (x0, 9), (x0 + 7, 13), (x0 + 7, 25)])
+    pygame.draw.rect(s, (92, 78, 72), (w // 3, h - 6, 30, 32))
+    for x in range(8, w - 12, 18):
+        pygame.draw.rect(s, (74, 84, 96), (x, 40, 11, 8))
+    return s
+
+
+def _paint_chimney(look, rng, h):
+    """Chimenea de acería con franjas."""
+    s = pygame.Surface((44, h)).convert()
+    s.fill(KEY)
+    t = _tex_surf("brick", (166, 96, 74), look, 44, h)
+    m = pygame.Surface((44, h))
+    m.fill(KEY)
+    pygame.draw.polygon(m, (1, 1, 1), [(14, 4), (30, 4), (36, h), (8, h)])
+    m.set_colorkey((1, 1, 1))
+    _mul(t, np.linspace(1.25, 0.55, 44, dtype=np.float32)[:, None])
+    for y in (16, 40, 64):
+        pygame.draw.rect(t, (214, 206, 196), (0, y, 44, 11))
+    s.blit(t, (0, 0))
+    s.blit(m, (0, 0))
+    pygame.draw.rect(s, (90, 70, 66), (11, 0, 22, 6))
+    return s
 
 
 # ============================================================
@@ -4125,6 +4950,9 @@ class ParallaxBackground:
 # ============================================================
 class HUD:
     """Heads-up display showing signal, score, time, lives, etc."""
+
+    STRIP_H = 92
+    TEXT = (250, 250, 250)
 
     def __init__(self):
         self.font_large = None
@@ -4136,9 +4964,9 @@ class HUD:
 
     def _init_fonts(self):
         if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 36)
-            self.font_medium = pygame.font.Font(None, 28)
-            self.font_small = pygame.font.Font(None, 22)
+            self.font_large = get_font(36)
+            self.font_medium = get_font(28)
+            self.font_small = get_font(22)
 
     def update(self, dt, actual_score):
         self.low_time_flash += dt * 4
@@ -4149,7 +4977,7 @@ class HUD:
             self.displayed_score += int(diff * min(1.0, self.score_lerp_speed * dt))
 
     def _draw_signal_bars(self, surface, signal_level):
-        sx, sy = 20, 20
+        sx, sy = 72, 10
         num_bars = 4
         bar_w = 10
         bar_gap = 4
@@ -4172,8 +5000,8 @@ class HUD:
 
     def _draw_score(self, surface):
         self._init_fonts()
-        txt = self.font_medium.render(f"{t('score')}: {self.displayed_score}", True, WHITE)
-        surface.blit(txt, (WIDTH - txt.get_width() - 20, 20))
+        txt = self.font_medium.render(f"{t('score')}: {self.displayed_score}", True, self.TEXT)
+        put(surface, txt, (WIDTH - txt.get_width() - 90, 36))
 
     def _draw_time(self, surface, time_remaining):
         self._init_fonts()
@@ -4184,14 +5012,14 @@ class HUD:
             flash = abs(math.sin(self.low_time_flash))
             color = (255, int(50 + 100 * flash), int(50 * flash))
         else:
-            color = WHITE
+            color = self.TEXT
         txt = self.font_medium.render(f"{t('time_label')}: {time_str}", True, color)
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 20))
+        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 10))
 
     def _draw_lives(self, surface, lives):
         for i in range(lives):
-            hx = 20 + i * 30
-            hy = 60
+            hx = 150 + i * 26
+            hy = 28
             pts = []
             for ang_step in range(20):
                 a = ang_step / 20.0 * math.pi * 2
@@ -4205,25 +5033,16 @@ class HUD:
                 pygame.draw.polygon(surface, (180, 30, 50), pts, 2)
 
     def _draw_portrait(self, surface, character):
-        px, py = 20, 90
-        pw, ph = 40, 40
-        pygame.draw.rect(surface, DIALOG_BG, (px, py, pw, ph), border_radius=5)
-        pygame.draw.rect(surface, DIALOG_BORDER, (px, py, pw, ph), 2, border_radius=5)
-        cx, cy = px + pw // 2, py + ph // 2 + 5
-        skin = character.colors.get("skin", (210, 180, 140))
-        pygame.draw.circle(surface, skin, (cx, cy - 5), 10)
-        helmet = character.colors.get("helmet", UI_PRIMARY)
-        pygame.draw.arc(surface, helmet, (cx - 10, cy - 17, 20, 14), 0, math.pi, 4)
-        pygame.draw.circle(surface, (30, 30, 30), (cx - 3, cy - 6), 2)
-        pygame.draw.circle(surface, (30, 30, 30), (cx + 3, cy - 6), 2)
+        plate(surface, (14, 22, 46, 46), alpha=255)
+        surface.blit(hero(type(character), 1), (19, 27), (22, 20, 36, 38))
 
     def _draw_city_level(self, surface, city_name, level_num):
         self._init_fonts()
-        txt = self.font_small.render(f"{city_name} - {level_num}", True, CYAN)
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 50))
+        txt = self.font_small.render(f"{city_name} - {level_num}", True, self.TEXT)
+        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 38))
 
     def _draw_special_cooldown(self, surface, cooldown, max_cooldown):
-        cx, cy = WIDTH - 50, 70
+        cx, cy = WIDTH - 46, self.STRIP_H // 2
         radius = 18
         pygame.draw.circle(surface, (40, 40, 50), (cx, cy), radius)
         if max_cooldown > 0 and cooldown > 0:
@@ -4244,105 +5063,395 @@ class HUD:
         surface.blit(q_txt, (cx - q_txt.get_width() // 2, cy - q_txt.get_height() // 2))
 
     def draw(self, surface, player, time_remaining, city_name, level_num, signal_level=0.8,
-             install_points=None, camera=None):
+             install_points=None, camera=None, exit_rect=None):
+        strip = pygame.Surface((WIDTH, self.STRIP_H), pygame.SRCALPHA)
+        strip.fill((0x1A, 0x1A, 0x2E, 204))
+        surface.blit(strip, (0, 0))
+        self._draw_health(surface, player.health)
         self._draw_signal_bars(surface, signal_level)
         self._draw_score(surface)
-        self._draw_time(surface, time_remaining)
+        if time_remaining is not None:
+            self._draw_time(surface, time_remaining)
         self._draw_lives(surface, player.lives)
         self._draw_portrait(surface, player.character)
-        self._draw_city_level(surface, city_name, level_num)
+        if time_remaining is not None:                                      # con el jefe, el centro es de su barra
+            self._draw_city_level(surface, city_name, level_num)
         self._draw_special_cooldown(surface, player.character.special_cooldown,
                                      player.character.special_cooldown_max)
         if install_points and camera is not None:
-            self._draw_waypoint(surface, player, install_points, camera)
+            self._draw_waypoint(surface, player, install_points, camera, exit_rect)
         if player.combo_count >= 2:
             self._draw_combo(surface, player.combo_count)
 
-    def _draw_waypoint(self, surface, player, install_points, camera):
-        # Flecha que apunta al InstallPoint no completado más cercano, en el borde del HUD.
-        targets = [ip for ip in install_points if not getattr(ip, 'completed', False)]
+    def _draw_health(self, surface, health):
+        bx, by, bw, bh = 72, 58, 150, 14
+        frac = max(0.0, min(1.0, health / 100))
+        color = SIGNAL_GOOD if frac > 0.5 else YELLOW if frac > 0.25 else SIGNAL_BAD
+        pygame.draw.rect(surface, (40, 40, 50), (bx, by, bw, bh), border_radius=4)
+        if frac > 0:
+            pygame.draw.rect(surface, color, (bx, by, int(bw * frac), bh), border_radius=4)
+        pygame.draw.rect(surface, self.TEXT, (bx, by, bw, bh), 1, border_radius=4)
+
+    def _draw_waypoint(self, surface, player, install_points, camera, exit_rect=None):
+        # Flecha hacia el InstallPoint pendiente más cercano; sin pendientes, hacia la salida.
+        targets = [(ip.x, ip.y) for ip in install_points if not getattr(ip, 'completed', False)]
+        if not targets and exit_rect:
+            targets = [exit_rect.center]
         if not targets:
             return
-        nearest = min(targets, key=lambda ip: (ip.x - player.x) ** 2 + (ip.y - player.y) ** 2)
+        near_x, near_y = min(targets, key=lambda p: (p[0] - player.x) ** 2 + (p[1] - player.y) ** 2)
         # Convertir a coords de pantalla
         cam_x = getattr(camera, 'x', 0)
         cam_y = getattr(camera, 'y', 0)
-        tx_screen = nearest.x - cam_x
-        ty_screen = nearest.y - cam_y
+        tx_screen = near_x - cam_x
+        ty_screen = near_y - cam_y
         # Solo mostrar la flecha si el objetivo está fuera del viewport visible (~80% del frame)
         margin = 80
-        if margin < tx_screen < WIDTH - margin and margin < ty_screen < HEIGHT - margin:
+        leaving = all(ip.completed for ip in install_points)
+        side = 20 if leaving else margin                                    # la puerta está pegada al borde del nivel
+        if side < tx_screen < WIDTH - side and margin < ty_screen < HEIGHT - margin:
             return
         cx, cy = WIDTH / 2, HEIGHT / 2
         dx = tx_screen - cx
         dy = ty_screen - cy
         ang = math.atan2(dy, dx)
         edge_x = cx + math.cos(ang) * (WIDTH / 2 - 60)
-        edge_y = cy + math.sin(ang) * (HEIGHT / 2 - 60)
-        pulse = 0.7 + 0.3 * math.sin(pygame.time.get_ticks() / 200)
-        color = (int(SIGNAL_GOOD[0] * pulse), int(SIGNAL_GOOD[1] * pulse), int(SIGNAL_GOOD[2] * pulse))
-        pts = [
-            (edge_x + 22 * math.cos(ang), edge_y + 22 * math.sin(ang)),
-            (edge_x + 10 * math.cos(ang + 2.4), edge_y + 10 * math.sin(ang + 2.4)),
-            (edge_x + 5 * math.cos(ang + math.pi), edge_y + 5 * math.sin(ang + math.pi)),
-            (edge_x + 10 * math.cos(ang - 2.4), edge_y + 10 * math.sin(ang - 2.4)),
-        ]
-        pygame.draw.polygon(surface, color, [(int(p[0]), int(p[1])) for p in pts])
+        edge_y = max(self.STRIP_H + 30, cy + math.sin(ang) * (HEIGHT / 2 - 60))
+        edge_x, edge_y = max(70, min(WIDTH - 70, edge_x)), max(self.STRIP_H + 60, min(HEIGHT - 60, edge_y))
+        push = 0 if Motion.reduced else 3 * math.sin(pygame.time.get_ticks() / 200)
+        at = lambda r, a: (edge_x + r * math.cos(ang + a), edge_y + r * math.sin(ang + a))
+        for c, g in ((INK, 5), (CREAM, 0)):                                 # punta clara con tinta, y dentro qué hay allá
+            pygame.draw.polygon(surface, c, [at(50 + push + g * 1.5, 0), at(33 + push + g, 0.5 + g * 0.02), at(33 + push + g, -0.5 - g * 0.02)])
+        pygame.draw.circle(surface, INK, (edge_x, edge_y), 31)
+        pygame.draw.circle(surface, SIGNAL_GOOD if leaving else (214, 120, 255), (edge_x, edge_y), 28)
+        pygame.draw.circle(surface, (44, 46, 74), (edge_x, edge_y), 24)
+        icon = _cached(("way_icon", leaving, t("exit")), lambda: pygame.transform.smoothscale(
+            exit_door(True).subsurface((10, 32, 80, 94)) if leaving else mast_art(False, 1).subsurface((8, 2, 48, 82)), (34, 40) if leaving else (24, 41)))
+        surface.blit(icon, icon.get_rect(center=(edge_x, edge_y)))
 
     def _draw_combo(self, surface, combo_count):
         self._init_fonts()
-        txt = self.font_medium.render(f"x{combo_count} COMBO", True, (255, 220, 80))
-        surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, 60))
+        txt = self.font_medium.render(f"x{combo_count} {t('combo')}", True, (255, 220, 80))
+        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 64))
+
+
+# ---- kit de pantallas: el mismo lenguaje del juego (tinta, filo claro, bruma) -------
+_MENU_CAM = Camera(WIDTH, HEIGHT)
+AMBER = (255, 190, 70)        # lo elegido: el color de la fibra
+CREAM = (255, 244, 224)
+MUTED = (186, 190, 210)
+
+
+def write(surface, text, size, color, x, y, align=0.0, max_w=WIDTH):
+    """Texto con el borde superior en y; align 0 izquierda, 0.5 centro, 1 derecha."""
+    txt = fit_text(text, size, color, max_w)
+    return put(surface, txt, (x - int(txt.get_width() * align), y))
+
+
+def headline(surface, text, size, color, x, y, align=0.0, max_w=WIDTH):
+    """Rótulo grande con contorno de tinta, como los sprites."""
+    def make():
+        big = get_font(size * SS).render(text, True, color)
+        k = min(1.0, max_w * SS / big.get_width())
+        rise = round(big.rise * k / SS)
+        big = pygame.transform.smoothscale(big, (int(big.get_width() * k), int(big.get_height() * k)))
+        return ink_sprite(lambda s: s.blit(big, (5 * SS, 5 * SS)), big.get_width() // SS + 10, big.get_height() // SS + 10,
+                          weight=3, halo=False), rise
+    spr, rise = _cached(("headline", text, size, color, max_w), make)
+    return surface.blit(spr, (x - int(spr.get_width() * align), y - rise))
+
+
+def plate(surface, rect, lip=(112, 116, 146), alpha=230):
+    """Placa oscura con tinta y filo claro arriba: una losa del juego, pero para leer."""
+    def make():
+        s = pygame.Surface(rect[2:], pygame.SRCALPHA)
+        s.fill((*INK, alpha))
+        pygame.draw.rect(s, INK, (0, 0, rect[2], rect[3]), 2)
+        pygame.draw.rect(s, lip, (2, 2, rect[2] - 4, 3))
+        return s.convert_alpha()
+    surface.blit(_cached(("plate", rect[2], rect[3], lip, alpha), make), rect[:2])
+
+
+def menu_list(surface, items, selected, x, y, w, step=54, size=36, panel=True):
+    """Lista de opciones; la elegida es una banda color fibra con texto de tinta."""
+    if panel:
+        plate(surface, (x, y, w, step * len(items) + 16))
+    for i, text in enumerate(items):
+        oy = y + 10 + i * step
+        if i == selected:
+            pygame.draw.rect(surface, INK, (x - 10, oy, w + 20, step - 4))
+            pygame.draw.rect(surface, AMBER, (x - 8, oy + 2, w + 16, step - 8))
+            pygame.draw.rect(surface, (255, 232, 170), (x - 8, oy + 2, w + 16, 3))
+            pygame.draw.polygon(surface, INK, [(x + 6, oy + step // 2 - 11), (x + 18, oy + step // 2 - 2), (x + 6, oy + step // 2 + 7)])
+        write(surface, text, size, INK if i == selected else HUD.TEXT, x + 32, oy + step // 2 - 2 - size // 3, max_w=w - 44)
+
+
+def backdrop(surface, shade=0, city=None):
+    """La ciudad en curso detrás de cualquier pantalla, con un velo de tinta opcional."""
+    idx = CityArt.current().idx if city is None else city
+    bg = _cached(("backdrop", idx), lambda: ParallaxBackground(idx))
+    _MENU_CAM.x, _MENU_CAM.y = 900, 290
+    bg.draw(surface, _MENU_CAM, wait=False)
+    art = CityArt.get(idx)
+    FX.ambient(surface, _MENU_CAM, art)
+    if shade:
+        veil = _cached(("ink_veil",), lambda: _flat(INK))
+        veil.set_alpha(shade)
+        surface.blit(veil, (0, 0))
+    return art
+
+
+def hero(cls, scale=2.2, state=AnimState.IDLE, frame=0, locked=False):
+    """Personaje en grande. Bloqueado = solo su silueta."""
+    art = CityArt.current()
+
+    def make():
+        c = cls()
+        c.anim_state, c.anim_frame = state, frame
+        spr = ink_sprite(c._paint, 80, 96, art.look["light"], out=scale)
+        if locked:
+            spr.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            spr.fill((58, 62, 96, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        return spr
+    return _cached(("hero", cls, art.idx, scale, state, frame, locked), make)
+
+
+def stand(surface, spr, scale, x, y):
+    """Copia un sprite de personaje con las botas en (x, y)."""
+    surface.blit(spr, (x - int(40 * scale), y - int(83 * scale)))
+
+
+def beam(w, h, angle=0):
+    """Viga de celosía grande para que posen los personajes."""
+    art = CityArt.current()
+
+    def make():
+        s = _tex_surf("steel", (92, 96, 118), art.look, w, h).convert_alpha()
+        n = max(1, round(w / h / 1.1))
+        for i in range(n):
+            a, b = i * w / n, (i + 1) * w / n
+            for y0, y1 in ((10, h - 6), (h - 6, 10)):
+                pygame.draw.line(s, INK, (a, y0), (b, y1), 8)
+                pygame.draw.line(s, (132, 138, 164), (a, y0), (b, y1), 4)
+        for i in range(n + 1):
+            pygame.draw.circle(s, INK, (i * w / n, h - 7), 6)
+            pygame.draw.circle(s, (196, 200, 214), (i * w / n, h - 7), 3)
+        _edge(s, art)
+        return pygame.transform.rotozoom(s, angle, 1).convert_alpha() if angle else s
+    return _cached(("beam", art.idx, w, h, angle), make)
+
+
+def fiber(surface, p, q, thick=12):
+    """Cable de fibra grande entre dos puntos, con su paquete de luz."""
+    x0, y0 = min(p[0], q[0]) - 12, min(p[1], q[1]) - 12
+
+    def make():
+        w, h = abs(q[0] - p[0]) + 24, abs(q[1] - p[1]) + 24
+        s = pygame.Surface((w * 2, h * 2), pygame.SRCALPHA)
+        a, b = ((p[0] - x0) * 2, (p[1] - y0) * 2), ((q[0] - x0) * 2, (q[1] - y0) * 2)
+        for c, t2, dy in ((INK, thick + 5, 0), ((255, 150, 20), thick, 0), ((255, 226, 130), thick * 0.3, -thick * 0.3)):
+            PEN._thick(s, c, (a[0], a[1] + dy), (b[0], b[1] + dy), t2 * 2)
+        return pygame.transform.smoothscale(s, (w, h)).convert_alpha()
+    surface.blit(_cached(("fiber", p, q, thick), make), (x0, y0))
+    k = 0.5 if Motion.reduced else pygame.time.get_ticks() / 3200.0 % 1
+    x, y = p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k
+    surface.blit(_cached(("fiber_glow",), lambda: _glow(44, (130, 76, 14), 1.8)), (x - 44, y - 44), special_flags=pygame.BLEND_RGB_ADD)
+    pygame.draw.circle(surface, WHITE, (x, y), thick // 2)
+
+
+def exit_door(is_open):
+    """Puerta de la azotea con letrero; 100x130 con la base en y=124."""
+    def paint(s):
+        PEN.rect(s, (150, 146, 156), (16, 38, 68, 86))
+        PEN.rect(s, (240, 236, 226) if is_open else (176, 176, 188), (20, 42, 60, 82))
+        PEN.rect(s, INK, (24, 46, 52, 78))
+        if is_open:
+            PEN.rect(s, (255, 226, 150), (27, 49, 46, 75))
+            PEN.polygon(s, (0, 190, 100), [(27, 49), (42, 57), (42, 124), (27, 124)])
+            PEN.circle(s, CREAM, (38, 90), 2)
+            PEN.polygon(s, (232, 190, 110), [(42, 124), (73, 124), (73, 104)])
+        else:
+            PEN.rect(s, (104, 108, 130), (27, 49, 46, 75))
+            PEN.rect(s, (74, 78, 98), (33, 56, 34, 24))
+            PEN.circle(s, CREAM, (67, 90), 2.5)
+        PEN.rect(s, CREAM, (14, 119, 72, 5))                                # umbral claro: separa la puerta de la losa
+        PEN.rect(s, INK, (8, 12, 84, 26))
+        PEN.rect(s, SIGNAL_GOOD if is_open else (150, 154, 176), (10, 14, 80, 22))
+        txt = fit_text(t("exit"), 25 * SS, INK, 72 * SS)
+        s.blit(txt, txt.get_rect(center=(50 * SS, 25.5 * SS)))
+    return _cached(("exit", is_open, t("exit")), lambda: ink_sprite(paint, 100, 130))
+
+
+def swap_icon(surface, x, y, k=1.0):
+    """Dos flechas encontradas: izquierda es derecha."""
+    for dy, d in ((-6, 1), (6, -1)):
+        pts = [(x - 13 * d * k, y + (dy - 2) * k), (x + 3 * d * k, y + (dy - 2) * k), (x + 3 * d * k, y + (dy - 6) * k), (x + 14 * d * k, y + dy * k),
+               (x + 3 * d * k, y + (dy + 6) * k), (x + 3 * d * k, y + (dy + 2) * k), (x - 13 * d * k, y + (dy + 2) * k)]
+        pygame.draw.polygon(surface, INK, pts)
+
+
+def padlock(surface, x, y, color=MUTED):
+    pygame.draw.arc(surface, color, (x - 13, y - 24, 26, 34), 0, math.pi, 5)
+    pygame.draw.rect(surface, color, (x - 18, y - 6, 36, 28), border_radius=4)
+    pygame.draw.circle(surface, INK, (x, y + 5), 4)
+    pygame.draw.rect(surface, INK, (x - 2, y + 6, 4, 9))
+
+
+def mast_art(completed, scale=2.2):
+    return _cached(("mast_big", completed, scale), lambda: ink_sprite(lambda s: InstallPoint._mast(s, completed), 64, 84, out=scale))
+
+
+def star(surface, x, y, r, lit):
+    pts = lambda k: [(x + math.cos(-math.pi / 2 + i * math.pi / 5) * k * (1 if i % 2 == 0 else 0.45),
+                      y + math.sin(-math.pi / 2 + i * math.pi / 5) * k * (1 if i % 2 == 0 else 0.45)) for i in range(10)]
+    pygame.draw.polygon(surface, INK, pts(r + 5))
+    pygame.draw.polygon(surface, AMBER if lit else (70, 74, 100), pts(r))
+    if lit:
+        pygame.draw.polygon(surface, (255, 236, 180), [(a, b - r * 0.08) for a, b in pts(r * 0.5)])
 
 
 # ============================================================
 # SECTION 17: CUTSCENE MANAGER
 # ============================================================
 CUTSCENE_DIALOGS = {
-    0: [
-        ("Rico", "Monterrey... 40 grados y subiendo. Hora de instalar antenas."),
-        ("Rico", "Los de Telmex ya andan por aqui. Hay que ser rapido."),
-    ],
-    1: [
-        ("Rico", "Ciudad de Mexico. Smog, trafico y clientes impacientes."),
-        ("Vero", "Segun mis datos, Megacable domina esta zona. Hora de cambiar eso."),
-    ],
-    2: [
-        ("Rico", "Guadalajara! Tierra del tequila y... drones de vigilancia?"),
-        ("Rico", "Esto se pone interesante cada dia."),
-    ],
-    3: [
-        ("Rico", "Rio de Janeiro! Instalaciones verticales en las favelas."),
-        ("Rico", "La lluvia tropical no nos detiene."),
-        ("Vero", "Cuidado con Claro, son fuertes aqui."),
-    ],
-    4: [
-        ("Rico", "Sao Paulo, la ciudad que nunca duerme. Rascacielos hasta donde alcanza la vista."),
-        ("Vero", "Intel dice que Claro tiene un jefe regional en el nivel 15."),
-        ("Rico", "Pues va, a darle."),
-    ],
-    5: [
-        ("Rico", "Dallas, Texas. El calor y AT&T, doble amenaza."),
-        ("Aurelio", "Bah, he trabajado en peores condiciones. *burp*"),
-    ],
-    6: [
-        ("Rico", "Bogota, 2600 metros de altitud. El aire esta delgado aqui."),
-        ("Vero", "La altitud afecta la propagacion de senal. Cuidado."),
-    ],
-    7: [
-        ("Rico", "Buenos Aires! Viento, tango y el Obelisco."),
-        ("Rico", "El viento va a complicar las instalaciones."),
-    ],
-    8: [
-        ("Rico", "Miami! Sol, playa y... huracanes?"),
-        ("Vero", "El nivel 27 tiene alerta de huracan. Preparen todo."),
-        ("Rico", "Genial, justo lo que necesitaba."),
-    ],
-    9: [
-        ("Rico", "Esto es. La batalla final por el espectro."),
-        ("Vero", "El Senor del Espectro controla todo desde aqui."),
-        ("Rico", "Vamos a darle con todo. Por los WISPs!"),
-    ],
+    "EN": {
+        0: [
+            ("Rico", "Monterrey... 40 degrees and rising. Time to install antennas."),
+            ("Rico", "The Tolmox crew is already around. We have to be quick."),
+        ],
+        1: [
+            ("Rico", "Mexico City. Smog, traffic and impatient customers."),
+            ("Vero", "My data says Megacobre rules this area. Time to change that."),
+        ],
+        2: [
+            ("Rico", "Guadalajara! Land of tequila and... surveillance drones?"),
+            ("Rico", "This gets more interesting every day."),
+        ],
+        3: [
+            ("Rico", "Rio de Janeiro! Vertical installs up in the favelas."),
+            ("Rico", "Tropical rain won't stop us."),
+            ("Vero", "Watch out for Escuro, they are strong here."),
+        ],
+        4: [
+            ("Rico", "São Paulo, the city that never sleeps. Skyscrapers as far as you can see."),
+            ("Vero", "My sources say Escuro has a regional boss on level 15."),
+            ("Rico", "All right, let's do it."),
+        ],
+        5: [
+            ("Rico", "Dallas, Texas. The heat and Big Telco, a double challenge."),
+            ("Aurelio", "Bah, I've worked in worse conditions."),
+        ],
+        6: [
+            ("Rico", "Bogotá, 2,600 meters up. The air is thin here."),
+            ("Vero", "Altitude affects signal propagation. Careful."),
+        ],
+        7: [
+            ("Rico", "Buenos Aires! Wind, tango and the Obelisk."),
+            ("Rico", "The wind is going to make installs harder."),
+        ],
+        8: [
+            ("Rico", "Miami! Sun, beach and... hurricanes?"),
+            ("Vero", "Level 27 has a hurricane warning. Get everything ready."),
+            ("Rico", "Great, just what I needed."),
+        ],
+        9: [
+            ("Rico", "This is it. The final battle for the spectrum."),
+            ("Vero", "The Lord of Spectrum controls everything from here."),
+            ("Rico", "Let's give it all we've got. For the WISPs!"),
+        ],
+    },
+    "ES": {
+        0: [
+            ("Rico", "Monterrey... 40 grados y subiendo. Hora de instalar antenas."),
+            ("Rico", "Los de Tolmox ya andan por aquí. Hay que ser rápidos."),
+        ],
+        1: [
+            ("Rico", "Ciudad de México. Smog, tráfico y clientes impacientes."),
+            ("Vero", "Según mis datos, Megacobre domina esta zona. Hora de cambiar eso."),
+        ],
+        2: [
+            ("Rico", "¡Guadalajara! Tierra del tequila y... ¿drones de vigilancia?"),
+            ("Rico", "Esto se pone más interesante cada día."),
+        ],
+        3: [
+            ("Rico", "¡Río de Janeiro! Instalaciones verticales en las favelas."),
+            ("Rico", "La lluvia tropical no nos detiene."),
+            ("Vero", "Cuidado con Escuro, son fuertes aquí."),
+        ],
+        4: [
+            ("Rico", "São Paulo, la ciudad que nunca duerme. Rascacielos hasta donde alcanza la vista."),
+            ("Vero", "Mis fuentes dicen que Escuro tiene un jefe regional en el nivel 15."),
+            ("Rico", "Pues va, a darle."),
+        ],
+        5: [
+            ("Rico", "Dallas, Texas. El calor y Big Telco, doble reto."),
+            ("Aurelio", "Bah, he trabajado en peores condiciones."),
+        ],
+        6: [
+            ("Rico", "Bogotá, 2600 metros de altitud. El aire está delgado aquí."),
+            ("Vero", "La altitud afecta la propagación de señal. Cuidado."),
+        ],
+        7: [
+            ("Rico", "¡Buenos Aires! Viento, tango y el Obelisco."),
+            ("Rico", "El viento va a complicar las instalaciones."),
+        ],
+        8: [
+            ("Rico", "¡Miami! Sol, playa y... ¿huracanes?"),
+            ("Vero", "El nivel 27 tiene alerta de huracán. Preparen todo."),
+            ("Rico", "Genial, justo lo que necesitaba."),
+        ],
+        9: [
+            ("Rico", "Esto es. La batalla final por el espectro."),
+            ("Vero", "El Señor del Espectro controla todo desde aquí."),
+            ("Rico", "Vamos a darle con todo. ¡Por los WISPs!"),
+        ],
+    },
+    "PT": {
+        0: [
+            ("Rico", "Monterrey... 40 graus e subindo. Hora de instalar antenas."),
+            ("Rico", "O pessoal da Tolmox já está por aqui. Temos que ser rápidos."),
+        ],
+        1: [
+            ("Rico", "Cidade do México. Poluição, trânsito e clientes impacientes."),
+            ("Vero", "Segundo meus dados, a Megacobre domina esta área. Hora de mudar isso."),
+        ],
+        2: [
+            ("Rico", "Guadalajara! Terra da tequila e... drones de vigilância?"),
+            ("Rico", "Isto fica mais interessante a cada dia."),
+        ],
+        3: [
+            ("Rico", "Rio de Janeiro! Instalações verticais nas favelas."),
+            ("Rico", "A chuva tropical não nos detém."),
+            ("Vero", "Cuidado com a Escuro, eles são fortes aqui."),
+        ],
+        4: [
+            ("Rico", "São Paulo, a cidade que nunca dorme. Arranha-céus até onde a vista alcança."),
+            ("Vero", "Minhas fontes dizem que a Escuro tem um chefe regional no nível 15."),
+            ("Rico", "Então vamos nessa."),
+        ],
+        5: [
+            ("Rico", "Dallas, Texas. O calor e a Big Telco, desafio duplo."),
+            ("Aurelio", "Bah, já trabalhei em condições piores."),
+        ],
+        6: [
+            ("Rico", "Bogotá, 2600 metros de altitude. O ar é rarefeito aqui."),
+            ("Vero", "A altitude afeta a propagação do sinal. Cuidado."),
+        ],
+        7: [
+            ("Rico", "Buenos Aires! Vento, tango e o Obelisco."),
+            ("Rico", "O vento vai complicar as instalações."),
+        ],
+        8: [
+            ("Rico", "Miami! Sol, praia e... furacões?"),
+            ("Vero", "O nível 27 tem alerta de furacão. Preparem tudo."),
+            ("Rico", "Ótimo, era só o que faltava."),
+        ],
+        9: [
+            ("Rico", "É isso. A batalha final pelo espectro."),
+            ("Vero", "O Senhor do Espectro controla tudo daqui."),
+            ("Rico", "Vamos com tudo. Pelos WISPs!"),
+        ],
+    },
 }
 
 
@@ -4366,7 +5475,7 @@ class CutsceneManager:
     def start(self, city_idx):
         self.active = True
         self.city_idx = city_idx
-        self.panels = CUTSCENE_DIALOGS.get(city_idx, [("Rico", "...")])
+        self.panels = CUTSCENE_DIALOGS[current_language].get(city_idx, [("Rico", "...")])
         self.current_panel = 0
         self.char_index = 0
         self.char_timer = 0.0
@@ -4418,49 +5527,23 @@ class CutsceneManager:
         if not self.active or self.current_panel >= len(self.panels):
             return
         if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 40)
-            self.font_medium = pygame.font.Font(None, 28)
+            self.font_large = get_font(40)
+            self.font_medium = get_font(28)
         city = CITY_DATA.get(self.city_idx, CITY_DATA[0])
-        top_c = city["sky_top"]
-        bot_c = city["sky_bot"]
-        for row in range(0, HEIGHT, 4):
-            frac = row / HEIGHT
-            r = int(top_c[0] + (bot_c[0] - top_c[0]) * frac)
-            g = int(top_c[1] + (bot_c[1] - top_c[1]) * frac)
-            b = int(top_c[2] + (bot_c[2] - top_c[2]) * frac)
-            pygame.draw.rect(surface, (max(0, min(255, r)), max(0, min(255, g)),
-                                        max(0, min(255, b))), (0, row, WIDTH, 4))
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        pygame.draw.rect(overlay, (0, 0, 0, 120), (0, 0, WIDTH, HEIGHT))
-        surface.blit(overlay, (0, 0))
+        backdrop(surface, 40, self.city_idx)
         speaker, text = self.panels[self.current_panel]
-        panel_w = 800
-        panel_h = 200
+        panel_w = 860
+        panel_h = 180
         panel_x = WIDTH // 2 - panel_w // 2
-        panel_y = HEIGHT - panel_h - 60
-        pygame.draw.rect(surface, DIALOG_BG, (panel_x, panel_y, panel_w, panel_h), border_radius=10)
-        pygame.draw.rect(surface, DIALOG_BORDER, (panel_x, panel_y, panel_w, panel_h), 3, border_radius=10)
+        panel_y = HEIGHT - panel_h - 64
+        plate(surface, (panel_x, panel_y, panel_w, panel_h))
         portrait_x = panel_x + 20
-        portrait_y = panel_y + 20
-        portrait_size = 60
-        pygame.draw.rect(surface, (40, 40, 60), (portrait_x, portrait_y, portrait_size, portrait_size),
-                         border_radius=8)
-        pygame.draw.rect(surface, DIALOG_BORDER, (portrait_x, portrait_y, portrait_size, portrait_size),
-                         2, border_radius=8)
-        pcx = portrait_x + portrait_size // 2
-        pcy = portrait_y + portrait_size // 2
-        pygame.draw.circle(surface, (210, 180, 140), (pcx, pcy - 5), 14)
-        pygame.draw.circle(surface, (30, 30, 30), (pcx - 4, pcy - 7), 2)
-        pygame.draw.circle(surface, (30, 30, 30), (pcx + 4, pcy - 7), 2)
-        pygame.draw.line(surface, (30, 30, 30), (pcx - 3, pcy), (pcx + 3, pcy), 1)
-        if speaker == "Vero":
-            pygame.draw.arc(surface, (100, 0, 200), (pcx - 14, pcy - 22, 28, 16), 0, math.pi, 4)
-        elif speaker == "Aurelio":
-            pygame.draw.arc(surface, (150, 100, 50), (pcx - 14, pcy - 22, 28, 16), 0, math.pi, 4)
-        else:
-            pygame.draw.arc(surface, UI_PRIMARY, (pcx - 14, pcy - 22, 28, 16), 0, math.pi, 4)
-        name_text = self.font_medium.render(speaker, True, DIALOG_BORDER)
-        surface.blit(name_text, (portrait_x + portrait_size + 15, panel_y + 20))
+        portrait_size = 150
+        who = {"Vero": Vero, "Aurelio": DonAurelio}.get(speaker, Rico)
+        spr = hero(who, 3)                                                  # de medio cuerpo, asomado sobre la placa
+        surface.blit(spr, (portrait_x + portrait_size // 2 - 120, panel_y + panel_h - 212), (0, 0, 240, 210))
+        name_text = self.font_large.render(speaker, True, AMBER)
+        put(surface, name_text, (portrait_x + portrait_size + 15, panel_y + 18))
         visible_text = text[:self.char_index]
         words = visible_text.split(' ')
         line = ""
@@ -4480,7 +5563,7 @@ class CutsceneManager:
         text_y = panel_y + 55
         for li, ln in enumerate(lines):
             ln_surf = self.font_medium.render(ln, True, WHITE)
-            surface.blit(ln_surf, (text_x, text_y + li * 28))
+            put(surface, ln_surf, (text_x, text_y + li * 28))
         if not self.text_complete:
             cursor_x = text_x
             if lines:
@@ -4489,10 +5572,8 @@ class CutsceneManager:
             cursor_y = text_y + (len(lines) - 1) * 28 if lines else text_y
             if int(time.time() * 3) % 2 == 0:
                 pygame.draw.rect(surface, WHITE, (cursor_x, cursor_y, 2, 22))
-        skip_text = self.font_medium.render(t("skip"), True, GRAY)
-        surface.blit(skip_text, (WIDTH // 2 - skip_text.get_width() // 2, HEIGHT - 40))
-        city_name_text = self.font_large.render(city["name"], True, WHITE)
-        surface.blit(city_name_text, (WIDTH // 2 - city_name_text.get_width() // 2, 40))
+        draw_hint(surface, t("skip"), HEIGHT - 32)
+        headline(surface, t(city["name_key"]), 72, CREAM, WIDTH // 2, 34, 0.5)
 
 
 # ============================================================
@@ -4602,14 +5683,21 @@ class ProgressionManager:
         }
 
     def from_dict(self, data):
-        self.unlocked_characters = data.get("unlocked_characters", ["Rico"])
-        self.completed_levels = {int(k): v for k, v in data.get("completed_levels", {}).items()}
-        self.hi_scores = {int(k): v for k, v in data.get("hi_scores", {}).items()}
-        self.achievements = data.get("achievements", {k: 0 for k in ACHIEVEMENTS})
-        self.achieved = set(data.get("achieved", []))
-        self.total_jammers = data.get("total_jammers", 0)
-        self.total_cables = data.get("total_cables", 0)
-        self.excellent_streak = data.get("excellent_streak", 0)
+        # Campo ausente = valor inicial; campo con tipo o rango imposible = excepción
+        def levels(key):
+            out = {int(k): int(v) for k, v in data.get(key, {}).items()}
+            if any(not 1 <= k <= 30 for k in out):
+                raise ValueError(key)
+            return out
+        self.unlocked_characters = [c for c in CHARACTER_CLASSES
+                                    if c == "Rico" or c in data.get("unlocked_characters", [])]
+        self.completed_levels = levels("completed_levels")
+        self.hi_scores = levels("hi_scores")
+        self.achievements = {k: int(data.get("achievements", {}).get(k, 0)) for k in ACHIEVEMENTS}
+        self.achieved = set(data.get("achieved", [])) & set(ACHIEVEMENTS)
+        self.total_jammers = int(data.get("total_jammers", 0))
+        self.total_cables = int(data.get("total_cables", 0))
+        self.excellent_streak = int(data.get("excellent_streak", 0))
 
 
 # ============================================================
@@ -4618,26 +5706,68 @@ class ProgressionManager:
 class BootScreen:
     """Green monospace boot text on black background."""
 
-    BOOT_LINES = [
-        "========================================",
-        "  BAND//WIDTH  v2.6.0",
-        "  A WISP Telecom Platformer Runner",
-        "========================================",
-        "  (c) 2026 BAND//WIDTH",
-        "  Para WISPA, WISPMX & ABRINT",
-        "  Inspired by every WISP tech who",
-        "  climbs towers to connect the world.",
-        "========================================",
-        "",
-        "INITIALIZING SPECTRUM ANALYZER...",
-        "LOADING FREQUENCY TABLES...",
-        "CALIBRATING RF MODULE...",
-        "CHECKING ANTENNA ARRAY... OK",
-        "LOADING CITY DATABASE... 10 CITIES FOUND",
-        "CONNECTING TO WISP NETWORK... LINKED",
-        "BAND//WIDTH ENGINE READY",
-        "PRESS ENTER TO START",
-    ]
+    BOOT_LINES = {
+        "EN": [
+            "========================================",
+            "  BAND//WIDTH  v2.6.0",
+            "  A WISP Telecom Platformer Runner",
+            "========================================",
+            "  (c) 2026 BAND//WIDTH",
+            "  Para WISPA, WISPMX & ABRINT",
+            "  Inspired by every WISP tech who",
+            "  climbs towers to connect the world.",
+            "========================================",
+            "",
+            "INITIALIZING SPECTRUM ANALYZER...",
+            "LOADING FREQUENCY TABLES...",
+            "CALIBRATING RF MODULE...",
+            "CHECKING ANTENNA ARRAY... OK",
+            "LOADING CITY DATABASE... 10 CITIES FOUND",
+            "CONNECTING TO WISP NETWORK... LINKED",
+            "BAND//WIDTH ENGINE READY",
+            "PRESS ENTER TO START",
+        ],
+        "ES": [
+            "========================================",
+            "  BAND//WIDTH  v2.6.0",
+            "  Un juego de plataformas y telecom WISP",
+            "========================================",
+            "  (c) 2026 BAND//WIDTH",
+            "  Para WISPA, WISPMX & ABRINT",
+            "  Inspirado en cada técnico WISP que",
+            "  sube torres para conectar al mundo.",
+            "========================================",
+            "",
+            "INICIANDO ANALIZADOR DE ESPECTRO...",
+            "CARGANDO TABLAS DE FRECUENCIA...",
+            "CALIBRANDO MÓDULO RF...",
+            "REVISANDO ARREGLO DE ANTENAS... OK",
+            "CARGANDO CIUDADES... 10 ENCONTRADAS",
+            "CONECTANDO A LA RED WISP... ENLAZADO",
+            "MOTOR BAND//WIDTH LISTO",
+            "PRESIONA ENTER PARA INICIAR",
+        ],
+        "PT": [
+            "========================================",
+            "  BAND//WIDTH  v2.6.0",
+            "  Um jogo de plataforma e telecom WISP",
+            "========================================",
+            "  (c) 2026 BAND//WIDTH",
+            "  Para WISPA, WISPMX & ABRINT",
+            "  Inspirado em cada técnico WISP que",
+            "  sobe torres para conectar o mundo.",
+            "========================================",
+            "",
+            "INICIANDO ANALISADOR DE ESPECTRO...",
+            "CARREGANDO TABELAS DE FREQUÊNCIA...",
+            "CALIBRANDO MÓDULO RF...",
+            "VERIFICANDO CONJUNTO DE ANTENAS... OK",
+            "CARREGANDO CIDADES... 10 ENCONTRADAS",
+            "CONECTANDO À REDE WISP... CONECTADO",
+            "MOTOR BAND//WIDTH PRONTO",
+            "PRESSIONE ENTER PARA INICIAR",
+        ],
+    }
 
     def __init__(self):
         self.current_line = 0
@@ -4655,18 +5785,18 @@ class BootScreen:
         if self.done:
             return
         if self.font is None:
-            self.font = pygame.font.Font(None, 28)
+            self.font = get_font(28)
         if self.line_pause > 0:
             self.line_pause -= dt
             return
-        if self.current_line >= len(self.BOOT_LINES):
+        if self.current_line >= len(self.BOOT_LINES[current_language]):
             self.line_timer += dt
             if self.line_timer > 1.5:
                 self.done = True
             return
         self.line_timer += dt
         self.cursor_blink += dt
-        current_text = self.BOOT_LINES[self.current_line]
+        current_text = self.BOOT_LINES[current_language][self.current_line]
         if self.line_timer >= self.char_speed:
             self.line_timer = 0.0
             self.char_index += 1
@@ -4682,29 +5812,31 @@ class BootScreen:
     def draw(self, surface):
         surface.fill(BLACK)
         if self.font is None:
-            self.font = pygame.font.Font(None, 28)
+            self.font = get_font(28)
         y = 80
         green = (0, 220, 80)
         for i, line_text in enumerate(self.lines_shown):
             txt_surf = self.font.render(f"> {line_text}", True, green)
-            surface.blit(txt_surf, (60, y + i * 32))
-        if self.current_line < len(self.BOOT_LINES):
-            partial = self.BOOT_LINES[self.current_line][:self.char_index]
+            put(surface, txt_surf, (60, y + i * 32))
+        if self.current_line < len(self.BOOT_LINES[current_language]):
+            partial = self.BOOT_LINES[current_language][self.current_line][:self.char_index]
             txt_surf = self.font.render(f"> {partial}", True, green)
             line_y = y + len(self.lines_shown) * 32
-            surface.blit(txt_surf, (60, line_y))
+            put(surface, txt_surf, (60, line_y))
             if int(self.cursor_blink * 3) % 2 == 0:
                 cx = 60 + txt_surf.get_width() + 2
                 pygame.draw.rect(surface, green, (cx, line_y, 10, 22))
+        skip = get_font(28).render(t("boot_skip"), True, WHITE)
+        put(surface, skip, (WIDTH - skip.get_width() - 30, HEIGHT - 45))
 
 
 class LanguageSelectScreen:
     """Language selection: English, Espanol, Portugues."""
 
     LANGS = [
-        ("EN", "English", (0, 40, 104), (220, 20, 60), (255, 255, 255)),
-        ("ES", "Espanol", (0, 100, 60), (206, 17, 38), (255, 255, 255)),
-        ("PT", "Portugues", (0, 155, 58), (255, 223, 0), (0, 39, 118)),
+        ("EN", "English"),
+        ("ES", "Español"),
+        ("PT", "Português"),
     ]
 
     def __init__(self):
@@ -4732,55 +5864,57 @@ class LanguageSelectScreen:
         return None
 
     def draw(self, surface):
-        surface.fill((20, 20, 30))
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 48)
-            self.font_medium = pygame.font.Font(None, 36)
-        title = self.font_large.render(t("language_select"), True, WHITE)
-        surface.blit(title, (WIDTH // 2 - title.get_width() // 2, 120))
-        for i, (code, name, c1, c2, c3) in enumerate(self.LANGS):
-            rx = WIDTH // 2 - 150
-            ry = 250 + i * 100
-            rw, rh = 300, 70
+        backdrop(surface, 60)
+        headline(surface, t("language_select"), 58, CREAM, WIDTH // 2, 130, 0.5)
+        for i, (code, name) in enumerate(self.LANGS):
+            rx, ry = WIDTH // 2 - 150, 250 + i * 100
             if i == self.selected:
-                pygame.draw.rect(surface, WHITE, (rx - 3, ry - 3, rw + 6, rh + 6), border_radius=10)
-            stripe_h = rh // 3
-            pygame.draw.rect(surface, c1, (rx, ry, rw, stripe_h), border_radius=0)
-            pygame.draw.rect(surface, c2, (rx, ry + stripe_h, rw, stripe_h))
-            pygame.draw.rect(surface, c3, (rx, ry + stripe_h * 2, rw, rh - stripe_h * 2))
-            pygame.draw.rect(surface, (60, 60, 80), (rx, ry, rw, rh), 2, border_radius=8)
-            name_surf = self.font_medium.render(name, True, WHITE)
-            surface.blit(name_surf, (rx + rw // 2 - name_surf.get_width() // 2,
-                                     ry + rh // 2 - name_surf.get_height() // 2))
+                pygame.draw.rect(surface, INK, (rx - 10, ry - 2, 320, 74))
+                pygame.draw.rect(surface, AMBER, (rx - 8, ry, 316, 70))
+                pygame.draw.rect(surface, (255, 232, 170), (rx - 8, ry, 316, 3))
+            else:
+                plate(surface, (rx, ry, 300, 70))
+            pygame.draw.rect(surface, INK, (rx + 16, ry + 14, 64, 43))
+            pygame.draw.rect(surface, AMBER, (rx + 16, ry + 14, 64, 43), 2)
+            write(surface, code, 36, AMBER, rx + 48, ry + 24, 0.5)
+            write(surface, name, 38, INK if i == self.selected else HUD.TEXT, rx + 98, ry + 23)
 
 
 class MainMenuScreen:
     """Main menu with animated background and easter egg input."""
 
+    CODES = ("WISPA", "MICHELADA", "CAMBALACHE")
+
     def __init__(self):
         self.selected = 0
         self.options = ["start", "select_char", "options", "quit"]
-        self.scroll_offset = 0.0
-        self.title_pulse = 0.0
-        self.font_title = None
-        self.font_option = None
         self.easter_buffer = ""
         self.easter_found = set()
         self.flash_timer = 0.0
         self.flash_msg = ""
         self.has_save = False
+        self.confirm_new = False
 
     def set_has_save(self, val):
         self.has_save = val
         if val and "continue_game" not in self.options:
             self.options = ["continue_game", "start", "select_char", "options", "quit"]
 
+    def code_wants(self, letter):
+        """La letra sigue un código a medio escribir (dos letras o más puestas): es del código, no un atajo."""
+        typed = self.easter_buffer + letter
+        return any(typed.endswith(code[:n]) for code in self.CODES for n in range(3, len(code) + 1))
+
     def handle_input(self, key):
+        confirmed, self.confirm_new = self.confirm_new, False  # cualquier otra tecla cancela
         if key == pygame.K_UP:
             self.selected = (self.selected - 1) % len(self.options)
         elif key == pygame.K_DOWN:
             self.selected = (self.selected + 1) % len(self.options)
         elif key == pygame.K_RETURN:
+            if self.options[self.selected] == "start" and self.has_save and not confirmed:
+                self.confirm_new = True
+                return None
             return self.options[self.selected]
         else:
             char = pygame.key.name(key).upper()
@@ -4788,118 +5922,67 @@ class MainMenuScreen:
                 self.easter_buffer += char
                 if len(self.easter_buffer) > 10:
                     self.easter_buffer = self.easter_buffer[-10:]
-                if "WISPA" in self.easter_buffer:
-                    self.easter_found.add("WISPA")
-                    self.flash_msg = "WISPA MODE ACTIVATED!"
-                    self.flash_timer = 3.0
-                    self.easter_buffer = ""
-                elif "MIMOSA" in self.easter_buffer:
-                    self.easter_found.add("MIMOSA")
-                    self.flash_msg = "MIMOSA NETWORKS TRIBUTE!"
-                    self.flash_timer = 3.0
-                    self.easter_buffer = ""
-                elif "CAMBIUM" in self.easter_buffer:
-                    self.easter_found.add("CAMBIUM")
-                    self.flash_msg = "CAMBIUM POWER UNLOCKED!"
-                    self.flash_timer = 3.0
-                    self.easter_buffer = ""
+                for code in self.CODES:
+                    if code in self.easter_buffer:
+                        self.easter_found ^= {code}  # escribirlo otra vez lo apaga
+                        self.flash_msg = f"{code}: " + (
+                            t("code_" + code.lower()) if code in self.easter_found else t("opt_off"))
+                        self.flash_timer = 3.0
+                        self.easter_buffer = ""
         return None
 
     def update(self, dt):
-        self.scroll_offset += dt * 30
-        if self.scroll_offset > 3000:
-            self.scroll_offset -= 3000
-        self.title_pulse += dt * 2
         if self.flash_timer > 0:
             self.flash_timer -= dt
 
-    def _draw_scrolling_bg(self, surface):
-        surface.fill((15, 15, 25))
-        offset = int(self.scroll_offset) % 3000
-        rng = random.Random(42)
-        base_y = HEIGHT - 80
-        for i in range(40):
-            bx = i * 80 - offset
-            if bx < -80:
-                bx += 3200
-            if bx > WIDTH + 80:
-                continue
-            bw = 30 + (i * 17) % 40
-            bh = 40 + (i * 31) % 120
-            shade = 25 + (i * 7) % 20
-            pygame.draw.rect(surface, (shade, shade, shade + 10), (bx, base_y - bh, bw, bh))
-            for wy in range(base_y - bh + 5, base_y, 12):
-                for wx in range(int(bx) + 3, int(bx) + bw - 3, 8):
-                    wc = (60, 60, 40) if rng.random() > 0.6 else (20, 20, 25)
-                    pygame.draw.rect(surface, wc, (wx, wy, 3, 5))
 
-    def draw(self, surface):
-        self._draw_scrolling_bg(surface)
-        if self.font_title is None:
-            self.font_title = pygame.font.Font(None, 72)
-            self.font_option = pygame.font.Font(None, 40)
-        pulse = abs(math.sin(self.title_pulse)) * 0.3 + 0.7
-        title_color = (int(0 * pulse), int(200 * pulse), int(255 * pulse))
-        title_surf = self.font_title.render("BAND//WIDTH", True, title_color)
-        tx = WIDTH // 2 - title_surf.get_width() // 2
-        ty = 100
-        glow_surf = pygame.Surface((title_surf.get_width() + 20, title_surf.get_height() + 20), pygame.SRCALPHA)
-        glow_alpha = int(60 * pulse)
-        pygame.draw.rect(glow_surf, (*title_color, glow_alpha),
-                         (0, 0, glow_surf.get_width(), glow_surf.get_height()), border_radius=10)
-        surface.blit(glow_surf, (tx - 10, ty - 10))
-        surface.blit(title_surf, (tx, ty))
-        subtitle_font = get_font(24)
-        sub = subtitle_font.render("A WISP Telecom Platformer", True, GRAY)
-        surface.blit(sub, (WIDTH // 2 - sub.get_width() // 2, ty + 65))
-        for i, opt_key in enumerate(self.options):
-            oy = 260 + i * 60
-            opt_text = t(opt_key)
-            if i == self.selected:
-                glow_w = 320
-                glow_h = 46
-                glow_x = WIDTH // 2 - glow_w // 2
-                glow_y = oy - 6
-                g_surf = pygame.Surface((glow_w, glow_h), pygame.SRCALPHA)
-                pygame.draw.rect(g_surf, (0, 150, 220, 40), (0, 0, glow_w, glow_h), border_radius=8)
-                surface.blit(g_surf, (glow_x, glow_y))
-                opt_surf = self.font_option.render(opt_text, True, CYAN)
-                arrow_x = WIDTH // 2 - 160
-                pygame.draw.polygon(surface, CYAN, [(arrow_x, oy + 10),
-                                                     (arrow_x + 12, oy + 4),
-                                                     (arrow_x + 12, oy + 16)])
-            else:
-                opt_surf = self.font_option.render(opt_text, True, GRAY)
-            surface.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy))
-        if self.flash_timer > 0:
-            flash_surf = self.font_option.render(self.flash_msg, True, YELLOW)
-            surface.blit(flash_surf, (WIDTH // 2 - flash_surf.get_width() // 2, HEIGHT - 80))
+    def draw(self, surface, crew=("Rico",)):
+        """La cuadrilla desbloqueada posa en la viga, bajo el cable de fibra: el arte del sitio, hecho pantalla."""
+        backdrop(surface)
+        fiber(surface, (470, 330), (1330, 96), 13)
+        surface.blit(beam(1100, 84, 15), (430, 470))
+        front = [c for c in ("MorXel", "Don Aurelio", "Ing. Vero", "Rico") if c in crew]
+        tick = pygame.time.get_ticks() / 1000.0
+        for i, name in enumerate(front):
+            x = 1160 - (len(front) - 1 - i) * 156
+            bob = 0 if Motion.reduced else round(math.sin(tick * 1.8 + i * 1.3) * 1.6)
+            stand(surface, hero(CHARACTER_CLASSES[name], 2.4), 2.4, x, int(752 - (x - 430) * math.tan(math.radians(15))) - 2 + bob)
+        headline(surface, "BAND//WIDTH", 118, CREAM, 60, 48)
+        sub = fit_text(t("subtitle"), 30, HUD.TEXT, 480)
+        plate(surface, (68, 150, sub.get_width() + 32, 40))
+        surface.blit(sub, (84, 162))
+        menu_list(surface, [t(k) for k in self.options], self.selected, 78, 236, 380, 58, 38)
+        plate(surface, (78, HEIGHT - 60, 150, 38))
+        write(surface, t("menu_help"), 28, HUD.TEXT, 153, HEIGHT - 48, 0.5, 130)
+        if self.confirm_new or self.flash_timer > 0:
+            msg = fit_text(t("confirm_new") if self.confirm_new else self.flash_msg, 38, INK, WIDTH - 80)
+            box = msg.get_rect(center=(WIDTH // 2, HEIGHT - 88)).inflate(40, 26)
+            pygame.draw.rect(surface, INK, box.inflate(6, 6))
+            pygame.draw.rect(surface, AMBER, box)
+            surface.blit(msg, (box.x + 20, box.y + 13))
 
 
 class CharacterSelectScreen:
     """Character selection with panels, stats, and locked silhouettes."""
 
     CHARACTER_INFO = [
-        {"class": Rico, "name": "Rico", "desc": "Cable Whip: stun+swing",
+        {"class": Rico, "name": "Rico", "desc": "desc_rico",
          "stats": {"speed": 7, "jump": 7, "grip": 7, "install": 6},
-         "unlock": "Available from start"},
-        {"class": Vero, "name": "Ing. Vero", "desc": "Spectrum Freeze: slow obstacles",
+         "unlock": "unlock_rico"},
+        {"class": Vero, "name": "Ing. Vero", "desc": "desc_vero",
          "stats": {"speed": 6, "jump": 6, "grip": 5, "install": 10},
-         "unlock": "Complete CDMX (Level 6)"},
-        {"class": DonAurelio, "name": "Don Aurelio", "desc": "Old School Fix: instant repair",
+         "unlock": "unlock_vero"},
+        {"class": DonAurelio, "name": "Don Aurelio", "desc": "desc_aurelio",
          "stats": {"speed": 4, "jump": 5, "grip": 10, "install": 8},
-         "unlock": "Complete Sao Paulo (Level 15)"},
-        {"class": MorXel, "name": "MorXel", "desc": "Signal Ghost: teleport marker",
+         "unlock": "unlock_aurelio"},
+        {"class": MorXel, "name": "MorXel", "desc": "desc_morxel",
          "stats": {"speed": 9, "jump": 8, "grip": 4, "install": 5},
-         "unlock": "Complete all 30 levels"},
+         "unlock": "unlock_morxel"},
     ]
 
     def __init__(self, progression):
         self.selected = 0
         self.progression = progression
-        self.font_large = None
-        self.font_medium = None
-        self.font_small = None
 
     def handle_input(self, key):
         if key == pygame.K_LEFT:
@@ -4913,84 +5996,66 @@ class CharacterSelectScreen:
         return None
 
     def draw(self, surface):
-        surface.fill((15, 15, 25))
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 42)
-            self.font_medium = pygame.font.Font(None, 28)
-            self.font_small = pygame.font.Font(None, 22)
-        title = self.font_large.render(t("select_char"), True, WHITE)
-        surface.blit(title, (WIDTH // 2 - title.get_width() // 2, 30))
-        panel_w = 260
-        panel_h = 500
-        total_w = panel_w * 4 + 30 * 3
-        start_x = WIDTH // 2 - total_w // 2
+        backdrop(surface, 50)
+        headline(surface, t("select_char"), 58, CREAM, WIDTH // 2, 18, 0.5)
+        stats = (("speed", t("speed")), ("jump", t("jump_stat")), ("grip", t("grip")), ("install", t("install_skill")))
+        panel_w, gap = 270, 32
+        x0 = WIDTH // 2 - (panel_w * 4 + gap * 3) // 2
         for i, info in enumerate(self.CHARACTER_INFO):
-            px = start_x + i * (panel_w + 30)
-            py = 100
-            unlocked = self.progression.is_unlocked(info["name"])
-            bg_color = (30, 30, 50) if unlocked else (20, 20, 25)
-            border_color = CYAN if i == self.selected else (60, 60, 80)
-            pygame.draw.rect(surface, bg_color, (px, py, panel_w, panel_h), border_radius=10)
-            pygame.draw.rect(surface, border_color, (px, py, panel_w, panel_h), 3, border_radius=10)
-            char_cx = px + panel_w // 2
-            char_cy = py + 140
-            if unlocked:
-                char_inst = info["class"]()
-                dummy_cam = Camera(WIDTH, HEIGHT)
-                dummy_cam.x = char_cx - WIDTH // 2
-                dummy_cam.y = char_cy - HEIGHT // 2
-                char_inst.anim_state = AnimState.IDLE
-                char_inst.facing_right = True
-                char_inst.draw(surface, char_cx, char_cy + 24, dummy_cam)
-                name_surf = self.font_large.render(info["name"], True, WHITE)
-                surface.blit(name_surf, (char_cx - name_surf.get_width() // 2, py + 220))
-                desc_surf = self.font_small.render(info["desc"], True, DIALOG_BORDER)
-                surface.blit(desc_surf, (char_cx - desc_surf.get_width() // 2, py + 260))
-                stat_y = py + 300
-                stat_names = [("speed", t("speed")), ("jump", t("jump_stat")),
-                              ("grip", t("grip")), ("install", t("install_skill"))]
-                for si, (skey, sname) in enumerate(stat_names):
-                    sy_bar = stat_y + si * 35
-                    label = self.font_small.render(sname, True, GRAY)
-                    surface.blit(label, (px + 15, sy_bar))
-                    bar_x = px + 100
-                    bar_w = panel_w - 120
-                    bar_h = 12
-                    pygame.draw.rect(surface, (40, 40, 50), (bar_x, sy_bar + 3, bar_w, bar_h),
-                                     border_radius=3)
-                    fill_w = int(bar_w * info["stats"][skey] / 10.0)
-                    bar_color = SIGNAL_GOOD if info["stats"][skey] >= 7 else (
-                        YELLOW if info["stats"][skey] >= 5 else SIGNAL_BAD)
-                    pygame.draw.rect(surface, bar_color, (bar_x, sy_bar + 3, fill_w, bar_h),
-                                     border_radius=3)
-            else:
-                pygame.draw.circle(surface, (40, 40, 50), (char_cx, char_cy), 40)
-                pygame.draw.circle(surface, (60, 60, 70), (char_cx, char_cy), 40, 3)
-                q_surf = self.font_large.render("?", True, (80, 80, 100))
-                surface.blit(q_surf, (char_cx - q_surf.get_width() // 2,
-                                      char_cy - q_surf.get_height() // 2))
-                lock_surf = self.font_medium.render(t("locked"), True, SIGNAL_BAD)
-                surface.blit(lock_surf, (char_cx - lock_surf.get_width() // 2, py + 220))
-                unlock_surf = self.font_small.render(info["unlock"], True, GRAY)
-                surface.blit(unlock_surf, (char_cx - unlock_surf.get_width() // 2, py + 260))
+            chosen, unlocked = i == self.selected, self.progression.is_unlocked(info["name"])
+            px, py, cx = x0 + i * (panel_w + gap), 330 - 18 * chosen, x0 + i * (panel_w + gap) + panel_w // 2
+            if chosen:                                                      # luz de trabajo sobre el elegido
+                glow = _cached(("spot",), lambda: _glow(170, (92, 64, 22), 1.5))
+                surface.blit(glow, (cx - 170, py - 260), special_flags=pygame.BLEND_RGB_ADD)
+            stand(surface, hero(info["class"], 2.4, locked=not unlocked), 2.4, cx, py + 2)
+            surface.blit(beam(panel_w, 34), (px, py))
+            plate(surface, (px, py + 34, panel_w, 306), AMBER if chosen else (112, 116, 146))
+            if chosen:
+                pygame.draw.rect(surface, INK, (px - 3, py - 3, panel_w + 6, 346), 3)
+                pygame.draw.rect(surface, AMBER, (px, py, panel_w, 340), 4)
+            write(surface, info["name"], 42, CREAM if unlocked else MUTED, cx, py + 52, 0.5, panel_w - 30)
+            if not unlocked:
+                padlock(surface, cx, py + 128)
+                write(surface, t("locked"), 30, (255, 130, 120), cx, py + 176, 0.5, panel_w - 30)
+                write(surface, t(info["unlock"]), 24, HUD.TEXT, cx, py + 212, 0.5, panel_w - 30)
+                continue
+            write(surface, t(info["desc"]), 24, AMBER, cx, py + 92, 0.5, panel_w - 30)
+            for si, (key, name) in enumerate(stats):
+                y = py + 136 + si * 46
+                write(surface, name, 24, MUTED, px + 18, y, max_w=150)
+                write(surface, str(info["stats"][key]), 28, HUD.TEXT, px + panel_w - 18, y - 2, 1)
+                for k in range(10):
+                    pygame.draw.rect(surface, AMBER if k < info["stats"][key] else (66, 70, 98), (px + 18 + k * 23.7, y + 21, 20, 9))
+        draw_hint(surface, t("char_hint"), HEIGHT - 26)
+
 
 
 class CityMapScreen:
-    """World map with connected city nodes."""
+    """Mapa de la red: ciudades en su lugar geográfico, unidas por fibra."""
 
+    # (longitud, latitud); algunas separadas unos grados para que no se encimen. El final está mar adentro.
     CITY_POSITIONS = [
-        (200, 350), (320, 280), (280, 380),
-        (480, 500), (520, 450), (700, 250),
-        (600, 400), (750, 500), (900, 300),
-        (1050, 350),
+        (-100.6, 25.9), (-97.0, 18.3), (-103.6, 20.9),
+        (-41.8, -21.8), (-47.4, -24.4), (-96.8, 32.8),
+        (-74.1, 4.7), (-58.6, -34.0), (-80.6, 26.0),
+        (-106.0, -14.0),
     ]
+    LABELS = [(16, -9, 0), (16, 0, 0), (-16, -4, 1), (-6, -36, 0.5), (-18, 2, 1), (16, -9, 0), (-18, -9, 1), (18, -9, 0), (18, -9, 0), (0, 22, 0.5)]
+    COAST = [(-129, 56), (-124.5, 47), (-124, 41), (-122.6, 37.5), (-120.7, 34.6), (-117.3, 32.6), (-116, 30.3), (-114.4, 28), (-112.3, 26), (-109.9, 23), (-110.8, 25),
+             (-112.8, 28.4), (-114.7, 31.4), (-112.6, 29.8), (-110, 27), (-107.6, 24.8), (-105.6, 22), (-105.4, 20.2), (-103.6, 18.4), (-100, 16.9), (-96.5, 15.8), (-94.6, 16.2),
+             (-92.2, 14.6), (-88, 13.2), (-86, 11.2), (-84, 9), (-82, 8.2), (-80, 7.4), (-78.6, 8.6), (-77.5, 7.2), (-77.2, 4.2), (-79, 1.6), (-80.3, -1.5), (-81.2, -4.8),
+             (-79.5, -7.5), (-77.2, -12), (-75.5, -15), (-71.5, -17.8), (-70.3, -20), (-70.6, -25), (-71.6, -30), (-72.3, -35), (-73.6, -42), (-65, -42), (-62, -39.4), (-58, -38.2),
+             (-57, -36.3), (-58.3, -34.4), (-56, -34.8), (-53.5, -34), (-50.2, -30), (-48.6, -27), (-48, -25.3), (-45, -23.7), (-42, -22.9), (-40.5, -20.5), (-39, -17), (-38.7, -13),
+             (-36.5, -10.5), (-34.9, -7.5), (-35.5, -5.2), (-39, -3), (-44, -2.5), (-48.5, -0.8), (-50, 1.5), (-52, 4.8), (-57, 6), (-61, 9), (-64, 10.4), (-68, 11), (-71, 11.9),
+             (-71.6, 9.6), (-72.5, 11.5), (-75, 10.8), (-77, 8.3), (-79.5, 9.5), (-82, 9), (-83.6, 10.8), (-83.5, 14.8), (-86, 15.8), (-88.6, 15.9), (-88, 18), (-87, 21), (-90, 21.2),
+             (-90.6, 19.4), (-92.5, 18.5), (-94.8, 18.4), (-96.2, 19.6), (-97.6, 22.3), (-97.3, 26), (-97, 28), (-94.5, 29.4), (-91, 29.3), (-89.3, 29.2), (-88.5, 30.3), (-85.3, 29.8),
+             (-83.8, 29.9), (-82.7, 27.8), (-81.6, 25.5), (-80.4, 25.4), (-80.1, 27), (-81.4, 30.5), (-79, 33), (-76, 35.2), (-75.8, 38), (-70, 42), (-66, 45), (-60, 56)]
+    ISLANDS = [[(-84.8, 21.9), (-82.5, 23.1), (-79.5, 22.8), (-75.5, 20.9), (-74.2, 20.2), (-77.5, 19.9), (-78, 20.7), (-82, 22.4)],
+               [(-74.4, 18.4), (-72.8, 19.9), (-69.9, 19.7), (-68.4, 18.6), (-71.5, 17.7)], [(-78.3, 18.4), (-76.4, 18.2), (-77.2, 17.8)], [(-67.2, 18.5), (-65.7, 18.4), (-66.5, 17.9)]]
 
     def __init__(self, progression):
         self.progression = progression
         self.selected = 0
-        self.font_large = None
-        self.font_medium = None
-        self.font_small = None
         self.pulse = 0.0
 
     def handle_input(self, key):
@@ -5010,76 +6075,154 @@ class CityMapScreen:
     def update(self, dt):
         self.pulse += dt * 3
 
+    @staticmethod
+    def _xy(lon, lat):
+        return int(44 + (lon + 124) * 8.5), int(100 + (38 - lat) * 7.7)
+
+    def _bake_map(self):
+        """Mar al anochecer con retícula y continente de tierra cálida, con tinta y filo claro."""
+        w = 880
+        g = np.linspace(0, 1, HEIGHT, dtype=np.float32)[None, :, None]
+        sea = np.array((40, 58, 112), np.float32) * (1 - g) + np.array((92, 52, 112), np.float32) * g
+        n = _fbm((w, HEIGHT), (10, 26), np.random.default_rng(4), 4)[..., None]
+        s = pygame.surfarray.make_surface((sea * (0.84 + 0.32 * n)).clip(0, 255).astype(np.uint8)).convert()
+        for d in range(-120, -20, 10):
+            pygame.draw.line(s, (84, 92, 148), (self._xy(d, 0)[0], 0), (self._xy(d, 0)[0], HEIGHT))
+        for d in range(-40, 50, 10):
+            pygame.draw.line(s, (84, 92, 148), (0, self._xy(0, d)[1]), (w, self._xy(0, d)[1]))
+        rng, mask = random.Random(8), pygame.Surface((w * 2, HEIGHT * 2), pygame.SRCALPHA)
+        for shape in [self.COAST] + self.ISLANDS:
+            pts = []
+            for a, b in zip(shape, shape[1:] + shape[:1]):                  # costa quebrada entre puntos conocidos
+                n = max(1, int(math.dist(a, b) / 0.9))
+                pts += [(a[0] + (b[0] - a[0]) * k / n + rng.uniform(-0.22, 0.22) * (k > 0),
+                         a[1] + (b[1] - a[1]) * k / n + rng.uniform(-0.22, 0.22) * (k > 0)) for k in range(n)]
+            pygame.draw.polygon(mask, WHITE, [(v[0] * 2, v[1] * 2) for v in (self._xy(*p) for p in pts)])
+        m = pygame.surfarray.array_alpha(pygame.transform.smoothscale(mask, (w, HEIGHT))) / np.float32(255)
+        land = _tex("stucco", (188, 134, 100), CITY_LOOK[0], w, HEIGHT).astype(np.float32) * (0.80 + 0.40 * _fbm((w, HEIGHT), (9, 7), np.random.default_rng(6), 5))[..., None]
+        px = pygame.surfarray.pixels3d(s)
+        ink = _grow(m > 0.5, 3)[..., None]
+        ink[:, -8:] = ink[:, -9:-8]                                           # np.roll da la vuelta: el norte asomaba al sur
+        shadow = np.roll(ink, (7, 9), (0, 1))
+        out = px * np.where(shadow, np.float32(0.62), np.float32(1))
+        out = np.where(ink, np.float32(INK), out)
+        rim = ((m > 0.5) & ~np.roll(m > 0.5, (2, 2), (0, 1)))[..., None]
+        out = out * (1 - m[..., None]) + np.where(rim, np.float32((255, 226, 176)), land) * m[..., None]
+        px[:] = out.clip(0, 255)
+        del px
+        return s
+
+    @staticmethod
+    def _postcard(idx):
+        """Vista de la ciudad para el panel: su cielo, sus cerros y su hito, con los mismos datos del juego."""
+        w, h, art = 356, 156, CityArt(idx)
+        s = pygame.transform.smoothscale(ParallaxBackground._draft(art.look), (w, h * 2)).subsurface((0, 60, w, h)).copy()
+        sun = _glow(90, tuple(int(c * 150) for c in art.look["light"]), 1.6)
+        sx, sy = w // 2 + int(art.look["sun"][0] * 130), 104 - int(art.look["sun"][1] * 3.4)
+        s.blit(sun, (sx - 90, sy - 90), special_flags=pygame.BLEND_RGB_ADD)
+        pygame.draw.circle(s, (255, 240, 214), (sx, sy), 15)
+        name = CITY_DATA[idx]["landmark"]
+        for pts, _, depth, rock, green in RIDGES[name]:
+            c = [int(a * 0.5 + b * 0.5 + (z - (a + b) / 2) * art.fog_at(depth) * 0.8) for a, b, z in zip(rock, green, art.haze)]
+            pygame.draw.polygon(s, c, [(x * w, 16 + y * 150) for x, y in pts] + [(w, h), (0, h)])
+        s.blit(pygame.transform.smoothscale(_paint_landmark(art, LANDMARKS[name]), (257, 156)), (50, 6))
+        rng = random.Random(idx * 7 + 1)
+        c, x = [int(a * 0.34 + b * 0.66) for a, b in zip(art.haze, INK)], 0
+        while x < w:                                                        # azoteas en primer plano
+            bw, bh = rng.randint(24, 52), rng.randint(14, 40)
+            pygame.draw.rect(s, c, (x, h - bh, bw, bh))
+            for wx in range(x + 5, x + bw - 5, 9):
+                if rng.random() < 0.5:
+                    pygame.draw.rect(s, (255, 214, 136), (wx, h - bh + 7, 4, 5))
+            x += bw + rng.choice((-3, 0, 6))
+        pygame.draw.rect(s, INK, (0, 0, w, h), 3)
+        return s.convert()
+
+    def _node(self, surface, i, pos, state):
+        r = 13 if state else 8
+        pygame.draw.circle(surface, INK, pos, r + 3)
+        pygame.draw.circle(surface, ((98, 102, 130), AMBER, SIGNAL_GOOD)[state], pos, r)
+        if state == 2:                                                      # hecho: palomita, no solo color
+            pygame.draw.lines(surface, INK, False, [(pos[0] - 6, pos[1]), (pos[0] - 1, pos[1] + 5), (pos[0] + 7, pos[1] - 5)], 4)
+        elif state == 1:
+            pygame.draw.circle(surface, INK, pos, 5)
+
     def draw(self, surface):
-        surface.fill((20, 25, 40))
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 36)
-            self.font_medium = pygame.font.Font(None, 28)
-            self.font_small = pygame.font.Font(None, 22)
+        done = self.progression.completed_levels
         max_level = self.progression.get_max_level()
-        for i in range(len(self.CITY_POSITIONS) - 1):
-            p1 = self.CITY_POSITIONS[i]
-            p2 = self.CITY_POSITIONS[i + 1]
-            line_color = (60, 80, 60) if CITY_DATA[i + 1]["levels"][0] <= max_level else (40, 40, 50)
-            pygame.draw.line(surface, line_color, p1, p2, 2)
-        for i, pos in enumerate(self.CITY_POSITIONS):
-            city = CITY_DATA[i]
-            first_level = city["levels"][0]
-            last_level = city["levels"][1]
-            all_done = all(lv in self.progression.completed_levels for lv in range(first_level, last_level + 1))
-            unlocked = first_level <= max_level
-            if all_done:
-                node_color = SIGNAL_GOOD
-                node_r = 14
-            elif unlocked:
-                node_color = YELLOW
-                node_r = 14
+        surface.fill(INK)
+        surface.blit(_cached(("map",), self._bake_map), (0, 0))
+        spots = [self._xy(*p) for p in self.CITY_POSITIONS]
+        levels = [range(CITY_DATA[i]["levels"][0], CITY_DATA[i]["levels"][1] + 1) for i in range(10)]
+        now = 0.45 if Motion.reduced else self.pulse / 9 % 1
+        for i, (a, b) in enumerate(zip(spots, spots[1:])):                  # fibra tendida o ruta por abrir
+            bend = 0.18 if i % 2 else -0.18
+            mid = ((a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend)
+            at = lambda k: (a[0] * (1 - k) ** 2 + mid[0] * 2 * k * (1 - k) + b[0] * k * k,
+                            a[1] * (1 - k) ** 2 + mid[1] * 2 * k * (1 - k) + b[1] * k * k)
+            pts = [at(k / 24) for k in range(25)]
+            if levels[i + 1][0] <= max_level:
+                pygame.draw.lines(surface, INK, False, pts, 7)
+                pygame.draw.lines(surface, (255, 150, 20), False, pts, 4)
+                pygame.draw.aalines(surface, (255, 226, 130), False, pts)
+                pygame.draw.circle(surface, WHITE, at(now), 4)
             else:
-                node_color = (60, 60, 70)
-                node_r = 10
-            if i == self.selected and unlocked:
-                pulse_r = node_r + int(abs(math.sin(self.pulse)) * 6)
-                ring_surf = pygame.Surface((pulse_r * 2 + 4, pulse_r * 2 + 4), pygame.SRCALPHA)
-                pygame.draw.circle(ring_surf, (*CYAN, 100), (pulse_r + 2, pulse_r + 2), pulse_r, 3)
-                surface.blit(ring_surf, (pos[0] - pulse_r - 2, pos[1] - pulse_r - 2))
-            pygame.draw.circle(surface, node_color, pos, node_r)
-            pygame.draw.circle(surface, WHITE, pos, node_r, 2)
-            name_surf = self.font_small.render(city["name"], True, WHITE if unlocked else GRAY)
-            surface.blit(name_surf, (pos[0] - name_surf.get_width() // 2, pos[1] + node_r + 8))
-        sel_city = CITY_DATA[self.selected]
-        info_x = WIDTH - 300
-        info_y = 80
-        pygame.draw.rect(surface, (30, 30, 50), (info_x, info_y, 260, 200), border_radius=10)
-        pygame.draw.rect(surface, DIALOG_BORDER, (info_x, info_y, 260, 200), 2, border_radius=10)
-        cn = self.font_large.render(sel_city["name"], True, WHITE)
-        surface.blit(cn, (info_x + 130 - cn.get_width() // 2, info_y + 15))
-        lv_range = f"Levels {sel_city['levels'][0]}-{sel_city['levels'][1]}"
-        lv_surf = self.font_medium.render(lv_range, True, GRAY)
-        surface.blit(lv_surf, (info_x + 130 - lv_surf.get_width() // 2, info_y + 55))
-        comp_surf = self.font_small.render(f"Rival: {sel_city['competitor']}", True, SIGNAL_BAD)
-        surface.blit(comp_surf, (info_x + 20, info_y + 100))
-        spec_surf = self.font_small.render(f"Special: {sel_city['special']}", True, YELLOW)
-        surface.blit(spec_surf, (info_x + 20, info_y + 130))
-        for li in range(sel_city["levels"][0], sel_city["levels"][1] + 1):
-            idx = li - sel_city["levels"][0]
-            lx = info_x + 20 + idx * 60
-            ly = info_y + 160
-            done = li in self.progression.completed_levels
-            hi = self.progression.get_hi_score(li)
-            dot_color = SIGNAL_GOOD if done else (60, 60, 70)
-            pygame.draw.circle(surface, dot_color, (lx + 20, ly + 10), 8)
-            pygame.draw.circle(surface, WHITE, (lx + 20, ly + 10), 8, 1)
-            lbl = self.font_small.render(str(li), True, WHITE)
-            surface.blit(lbl, (lx + 20 - lbl.get_width() // 2, ly + 10 - lbl.get_height() // 2))
+                n = max(4, int(math.dist(a, b) / 11))
+                for k in range(1, n):
+                    pygame.draw.circle(surface, INK, at(k / n), 4)
+                    pygame.draw.circle(surface, (206, 210, 234), at(k / n), 2)
+        for i, pos in enumerate(spots):
+            state = 2 if all(lv in done for lv in levels[i]) else 1 if levels[i][0] <= max_level else 0
+            self._node(surface, i, pos, state)
+            dx, dy, align = self.LABELS[i]
+            if i == self.selected:                                          # deja libre el anillo
+                dx, dy = dx + (1 - 2 * align) * 18, dy + (14 if dy > 10 else -14 if dy < -10 else 0)
+            txt = get_font(24 if i == self.selected else 21).render(t(CITY_DATA[i]["name_key"]), True,
+                                                                    INK if i == self.selected else HUD.TEXT if state else MUTED)
+            box = txt.get_rect(topleft=(pos[0] + int(dx - txt.get_width() * align), pos[1] + dy)).inflate(10, 6)
+            pygame.draw.rect(surface, INK, box.inflate(4, 4) if i == self.selected else box)
+            if i == self.selected:
+                pygame.draw.rect(surface, AMBER, box)
+                r = 21 + (0 if Motion.reduced else int(abs(math.sin(self.pulse)) * 6))
+                pygame.draw.circle(surface, INK, pos, r + 2, 7)
+                pygame.draw.circle(surface, WHITE, pos, r, 3)
+            surface.blit(txt, (box.x + 5, box.y + 3))
+        self._draw_panel(surface, levels[self.selected], max_level)
+        draw_hint(surface, t("map_hint"), HEIGHT - 30)
+
+    @staticmethod
+    def _small_lock():
+        s = pygame.Surface((40, 48), pygame.SRCALPHA)
+        padlock(s, 20, 25)
+        return pygame.transform.smoothscale(s, (24, 29)).convert_alpha()
+
+    def _draw_panel(self, surface, levels, max_level):
+        city, x, w = CITY_DATA[self.selected], 890, 380
+        plate(surface, (x, 24, w - 20, 610), AMBER)
+        surface.blit(_cached(("postcard", self.selected), lambda: self._postcard(self.selected)), (x + 2, 28))
+        write(surface, t(city["name_key"]), 46, CREAM, x + 20, 204, max_w=320)
+        write(surface, f"{t('levels_range')} {levels[0]}-{levels[-1]}", 28, MUTED, x + 20, 248)
+        for i, lv in enumerate(levels):
+            r, ok, open_ = pygame.Rect(x + 20 + i * 110, 286, 100, 84), lv in self.progression.completed_levels, lv <= max_level
+            pygame.draw.rect(surface, SIGNAL_GOOD if ok else AMBER if open_ else (74, 78, 106), r, 3)
+            write(surface, str(lv), 46, HUD.TEXT if ok or open_ else MUTED, r.centerx, r.y + 12, 0.5)
+            if ok:
+                write(surface, str(self.progression.get_hi_score(lv)), 24, SIGNAL_GOOD, r.centerx, r.y + 56, 0.5, 90)
+            elif not open_:
+                surface.blit(_cached(("padlock_s",), self._small_lock), (r.centerx - 12, r.y + 48))
+        write(surface, t("rival"), 26, MUTED, x + 20, 396)
+        van = _cached(("map_van", city["competitor"]), lambda: ink_sprite(
+            lambda s: Competitor._van(s, 1, city["competitor"]), 100, 110, out=1.7).subsurface((0, 86, 170, 101)).copy())
+        surface.blit(van, (x + 14, 432))
+        write(surface, city["competitor"], 34, HUD.TEXT, x + 196, 470, max_w=150)
+        write(surface, t("hazard"), 26, MUTED, x + 20, 562)
+        write(surface, t("hz_" + city["special"]), 34, (255, 150, 130), x + 20, 588, max_w=320)
 
 
 class LevelCompleteScreen:
     """Score breakdown with animated counters and star rating."""
 
     def __init__(self):
-        self.font_large = None
-        self.font_medium = None
-        self.font_small = None
         self.display_timer = 0.0
         self.install_score = 0
         self.time_bonus = 0
@@ -5121,68 +6264,52 @@ class LevelCompleteScreen:
             return True
         return False
 
-    def draw(self, surface):
-        surface.fill((10, 10, 20))
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 52)
-            self.font_medium = pygame.font.Font(None, 36)
-            self.font_small = pygame.font.Font(None, 28)
-        title = self.font_large.render(t("level_complete"), True, SIGNAL_GOOD)
-        surface.blit(title, (WIDTH // 2 - title.get_width() // 2, 80))
-        panel_x = WIDTH // 2 - 250
-        panel_y = 160
-        panel_w = 500
-        pygame.draw.rect(surface, (20, 20, 35), (panel_x, panel_y, panel_w, 320), border_radius=10)
-        pygame.draw.rect(surface, DIALOG_BORDER, (panel_x, panel_y, panel_w, 320), 2, border_radius=10)
-        rows = [
-            (t("installing"), int(self.shown_install), self.install_score),
-            (t("time_label") + " Bonus", int(self.shown_time), self.time_bonus),
-            ("No Damage Bonus", int(self.shown_damage), self.damage_bonus),
-        ]
-        for ri, (label, shown, target) in enumerate(rows):
-            ry = panel_y + 30 + ri * 55
-            lbl = self.font_medium.render(label, True, GRAY)
-            surface.blit(lbl, (panel_x + 30, ry))
-            val_color = SIGNAL_GOOD if shown >= target and target > 0 else WHITE
-            val = self.font_medium.render(f"+{shown}", True, val_color)
-            surface.blit(val, (panel_x + panel_w - 30 - val.get_width(), ry))
-        pygame.draw.line(surface, DIALOG_BORDER, (panel_x + 20, panel_y + 210),
-                         (panel_x + panel_w - 20, panel_y + 210), 2)
-        total_lbl = self.font_large.render("TOTAL", True, WHITE)
-        surface.blit(total_lbl, (panel_x + 30, panel_y + 230))
-        total_val = self.font_large.render(f"{int(self.shown_total)}", True, CYAN)
-        surface.blit(total_val, (panel_x + panel_w - 30 - total_val.get_width(), panel_y + 230))
-        star_y = panel_y + 290
-        star_cx = WIDTH // 2
-        for si in range(3):
-            sx_star = star_cx - 60 + si * 60
-            if si < self.stars and self.display_timer > 3.0:
-                star_color = YELLOW
-            else:
-                star_color = (60, 60, 70)
-            pts = []
-            for pi in range(10):
-                angle = -math.pi / 2 + pi * math.pi * 2 / 10
-                r = 18 if pi % 2 == 0 else 8
-                pts.append((sx_star + int(math.cos(angle) * r), star_y + int(math.sin(angle) * r)))
-            pygame.draw.polygon(surface, star_color, pts)
-            pygame.draw.polygon(surface, (200, 200, 100) if si < self.stars else (80, 80, 90), pts, 2)
-        if self.display_timer > 3.5:
-            next_txt = self.font_medium.render("Press ENTER for next level", True, DIALOG_BORDER)
-            alpha = int(abs(math.sin(self.display_timer * 2)) * 255)
-            next_txt.set_alpha(alpha)
-            surface.blit(next_txt, (WIDTH // 2 - next_txt.get_width() // 2, HEIGHT - 80))
+    def draw(self, surface, cls=None, place=""):
+        backdrop(surface)
+        cls = cls or Rico
+        # a la izquierda, la antena que quedó en línea y quien la instaló
+        mast, k = mast_art(True, 3), self.display_timer
+        surface.blit(mast, (300 - 96, 560 - 243))
+        for i in range(3):
+            v = 0.3 * i + 0.1 if Motion.reduced else (k * 0.45 + i / 3) % 1
+            r = 50 + v * 150
+            pts = [(300 + math.cos(a) * r, 396 - math.sin(a) * r) for a in np.linspace(math.pi * 0.22, math.pi * 0.78, 40)]
+            for c, wd in ((INK, 10), (tuple(int(a * (1 - v * 0.7) + b * v * 0.7) for a, b in zip(SIGNAL_GOOD, INK)), 6)):
+                for p, q in zip(pts, pts[1:]):
+                    PEN._thick(surface, c, p, q, wd)
+        jump = 0 if Motion.reduced else int(abs(math.sin(k * 4)) * 14)
+        stand(surface, hero(cls, 2.6, AnimState.JUMP if jump > 5 else AnimState.IDLE), 2.6, 160, 562 - jump)
+        surface.blit(beam(560, 64), (-40, 560))
+        px, py, pw = 560, 176, 640
+        headline(surface, t("level_complete"), 84, SIGNAL_GOOD, px + pw // 2, 42, 0.5, 660)
+        if place:
+            sub = fit_text(place, 32, HUD.TEXT, pw)
+            box = sub.get_rect(midtop=(px + pw // 2, 130)).inflate(28, 14)
+            plate(surface, tuple(box))
+            surface.blit(sub, (box.x + 14, box.y + 9))
+        plate(surface, (px, py, pw, 420), AMBER, 238)
+        rows = ((t("installs"), self.shown_install, self.install_score), (t("time_bonus"), self.shown_time, self.time_bonus),
+                (t("no_damage_bonus"), self.shown_damage, self.damage_bonus))
+        for i, (label, shown, target) in enumerate(rows):
+            y = py + 32 + i * 56
+            write(surface, label, 36, HUD.TEXT, px + 34, y, max_w=390)
+            write(surface, f"+{int(shown)}", 40, SIGNAL_GOOD if shown >= target > 0 else HUD.TEXT, px + pw - 34, y - 2, 1)
+        pygame.draw.rect(surface, AMBER, (px + 30, py + 202, pw - 60, 3))
+        write(surface, "TOTAL", 56, CREAM, px + 34, py + 226)
+        write(surface, str(int(self.shown_total)), 68, AMBER, px + pw - 34, py + 220, 1)
+        for i in range(3):
+            pop = 0 if Motion.reduced else max(0, 1 - (k - 3.0 - i * 0.18) / 0.25) * (k > 3.0 + i * 0.18)
+            star(surface, px + pw // 2 - 100 + i * 100, py + 346, 38 + int(14 * pop), i < self.stars and k > 3.0 + i * 0.18)
+        if k > 3.5:
+            draw_hint(surface, t("next_level"), HEIGHT - 62)
 
 
 class GameOverScreen:
     """Game over with static/noise effect."""
 
     def __init__(self):
-        self.font_large = None
-        self.font_medium = None
         self.timer = 0.0
         self.selected = 0
-        self.noise_surface = None
 
     def reset(self):
         self.timer = 0.0
@@ -5198,92 +6325,176 @@ class GameOverScreen:
     def update(self, dt):
         self.timer += dt
 
-    def draw(self, surface):
-        surface.fill((5, 5, 10))
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 64)
-            self.font_medium = pygame.font.Font(None, 36)
-        if self.noise_surface is None or random.random() < 0.3:
-            self.noise_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            for _ in range(800):
-                nx = random.randint(0, WIDTH - 1)
-                ny = random.randint(0, HEIGHT - 1)
-                nw = random.randint(1, 8)
-                nc = random.randint(10, 50)
-                pygame.draw.rect(self.noise_surface, (nc, nc, nc, 60), (nx, ny, nw, 2))
-        surface.blit(self.noise_surface, (0, 0))
-        for scan_i in range(3):
-            scan_y = int((self.timer * 100 + scan_i * 250) % HEIGHT)
-            pygame.draw.line(surface, (40, 40, 50), (0, scan_y), (WIDTH, scan_y), 1)
-        title_text = t("connection_lost")
-        shake_x = int(math.sin(self.timer * 15) * 3) if self.timer < 1.0 else 0
-        title_surf = self.font_large.render(title_text, True, SIGNAL_BAD)
-        surface.blit(title_surf, (WIDTH // 2 - title_surf.get_width() // 2 + shake_x, 200))
+    def draw(self, surface, cls=None):
+        backdrop(surface, 176)
+        still = Motion.reduced
+        if not still:                                                       # estática: franjas de señal perdida, sin parpadeo de pantalla
+            for i in range(26):
+                h = int((self.timer * 6 + i * 7.3) % 29)
+                x, y = (i * 211 + h * 97) % WIDTH, (i * 83 + h * 31) % HEIGHT
+                pygame.draw.rect(surface, (74, 70, 106), (x, y, 40 + (i * 37 + h * 11) % 150, 2))
+        # la antena caída, con su cable suelto
+        surface.blit(beam(620, 64), (700, 560))
+        fallen = _cached(("fallen",), lambda: pygame.transform.rotozoom(mast_art(False, 3), -78, 1).convert_alpha())
+        surface.blit(fallen, (900, 566 - fallen.get_bounding_rect().bottom))
+        pts = [(1290 - 100 * math.sin(k / 20 * 1.9), 220 + 300 * k / 20) for k in range(21)]
+        for c, w in ((INK, 15), ((255, 150, 20), 10), ((255, 226, 130), 3)):
+            for p, q in zip(pts, pts[1:]):
+                PEN._thick(surface, c, p, q, w)
+        if still or math.sin(self.timer * 5) > 0:                           # luz roja en la punta suelta
+            surface.blit(_cached(("red_glow",), lambda: _glow(60, (230, 40, 50), 1.4)), (pts[-1][0] - 60, pts[-1][1] - 60), special_flags=pygame.BLEND_RGB_ADD)
+        down = hero(cls or Rico, 2.6)                                       # noqueado, boca arriba sobre la viga
+        lying = _cached(("lying", cls, CityArt.current().idx), lambda: pygame.transform.rotozoom(down, 84, 1).convert_alpha())
+        surface.blit(lying, (712, 568 - lying.get_bounding_rect().bottom))
+        for i in range(3):
+            a = i * 2.1 + (0 if still else self.timer * 2.4)
+            star(surface, 760 + math.cos(a) * 44, 446 + math.sin(a) * 12, 9, True)
+        shake = int(math.sin(self.timer * 15) * 3) if self.timer < 1.0 and not still else 0
+        headline(surface, t("connection_lost"), 108, (255, 104, 104), 70 + shake, 110, max_w=1100)
         if self.timer > 1.0:
-            options = [t("retry"), t("main_menu")]
-            for i, opt in enumerate(options):
-                oy = 380 + i * 60
-                color = WHITE if i == self.selected else GRAY
-                opt_surf = self.font_medium.render(opt, True, color)
-                surface.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy))
-                if i == self.selected:
-                    pygame.draw.rect(surface, SIGNAL_BAD,
-                                     (WIDTH // 2 - 120, oy - 5, 240, 40), 2, border_radius=5)
+            menu_list(surface, [t("retry"), t("main_menu")], self.selected, 88, 300, 400, 62, 40)
 
 
 class CreditsScreen:
     """Scrolling credits with character sprites."""
 
-    CREDITS_LINES = [
-        "",
-        "BAND//WIDTH",
-        "A WISP Telecom Platformer",
-        "",
-        "--- DESIGN & PROGRAMMING ---",
-        "Procedurally Generated with Love",
-        "",
-        "--- CHARACTERS ---",
-        "Rico - The Cable Tech",
-        "Ing. Vero - The RF Engineer",
-        "Don Aurelio - The Old School Tech",
-        "MorXel - The Digital Entity",
-        "",
-        "--- INSPIRED BY ---",
-        "Every WISP technician who climbs towers",
-        "in rain, heat, and wind to keep",
-        "communities connected.",
-        "",
-        "--- SPECIAL THANKS ---",
-        "WISPA - Wireless Internet Service",
-        "        Providers Association",
-        "WISPMX - WISPs de Mexico",
-        "ABRINT - Associacao Brasileira de",
-        "         Provedores de Internet",
-        "",
-        "--- INDUSTRY PARTNERS ---",
-        "Cambium Networks",
-        "Mimosa by Airspan",
-        "Ubiquiti",
-        "MikroTik",
-        "",
-        "--- MUSIC & SOUND ---",
-        "All audio procedurally generated",
-        "using numpy waveforms",
-        "",
-        "--- ART ---",
-        "All graphics rendered with",
-        "pygame.draw primitives",
-        "Zero external assets!",
-        "",
-        "",
-        "Para todos los que conectan",
-        "al mundo, un poste a la vez.",
-        "",
-        "© 2026 BAND//WIDTH",
-        "Para WISPA, WISPMX & ABRINT",
-        "",
-        "",
-    ]
+    CREDITS_LINES = {
+        "EN": [
+            "",
+            "BAND//WIDTH",
+            "A WISP Telecom Platformer",
+            "",
+            "--- DESIGN & PROGRAMMING ---",
+            "Procedurally Generated with Love",
+            "",
+            "--- CHARACTERS ---",
+            "Rico - The Cable Tech",
+            "Ing. Vero - The RF Engineer",
+            "Don Aurelio - The Old School Tech",
+            "MorXel - The Digital Entity",
+            "",
+            "--- INSPIRED BY ---",
+            "Every WISP technician who climbs towers",
+            "in rain, heat, and wind to keep",
+            "communities connected.",
+            "",
+            "--- SPECIAL THANKS ---",
+            "WISPA - Wireless Internet Service",
+            "        Providers Association",
+            "WISPMX - WISPs de México",
+            "ABRINT - Associação Brasileira de",
+            "         Provedores de Internet",
+            "",
+            "--- MUSIC & SOUND ---",
+            "All audio procedurally generated",
+            "using numpy waveforms",
+            "",
+            "--- ART ---",
+            "All graphics rendered with",
+            "pygame.draw primitives",
+            "Font: Outfit (SIL OFL 1.1)",
+            "pygame © 2000-2001 Pete Shinners et al. · LGPL 2.1 · see THIRD-PARTY-NOTICES",
+            "",
+            "",
+            "For everyone who connects",
+            "the world, one pole at a time.",
+            "",
+            "© 2026 BAND//WIDTH",
+            "Para WISPA, WISPMX & ABRINT",
+            "",
+            "",
+        ],
+        "ES": [
+            "",
+            "BAND//WIDTH",
+            "Un juego de plataformas WISP",
+            "",
+            "--- DISEÑO Y PROGRAMACIÓN ---",
+            "Generado por código, con cariño",
+            "",
+            "--- PERSONAJES ---",
+            "Rico - El técnico de cable",
+            "Ing. Vero - La ingeniera de RF",
+            "Don Aurelio - El técnico de la vieja escuela",
+            "MorXel - La entidad digital",
+            "",
+            "--- INSPIRADO EN ---",
+            "Cada técnico WISP que sube torres",
+            "con lluvia, calor y viento para mantener",
+            "conectadas a las comunidades.",
+            "",
+            "--- AGRADECIMIENTOS ---",
+            "WISPA - Wireless Internet Service",
+            "        Providers Association",
+            "WISPMX - WISPs de México",
+            "ABRINT - Associação Brasileira de",
+            "         Provedores de Internet",
+            "",
+            "--- MÚSICA Y SONIDO ---",
+            "Todo el audio se genera por código",
+            "con formas de onda de numpy",
+            "",
+            "--- ARTE ---",
+            "Todos los gráficos se dibujan con",
+            "primitivas de pygame.draw",
+            "Fuente: Outfit (SIL OFL 1.1)",
+            "pygame © 2000-2001 Pete Shinners y otros · LGPL 2.1 · ver THIRD-PARTY-NOTICES",
+            "",
+            "",
+            "Para todos los que conectan",
+            "al mundo, un poste a la vez.",
+            "",
+            "© 2026 BAND//WIDTH",
+            "Para WISPA, WISPMX & ABRINT",
+            "",
+            "",
+        ],
+        "PT": [
+            "",
+            "BAND//WIDTH",
+            "Um jogo de plataforma WISP",
+            "",
+            "--- DESIGN E PROGRAMAÇÃO ---",
+            "Gerado por código, com carinho",
+            "",
+            "--- PERSONAGENS ---",
+            "Rico - O técnico de cabos",
+            "Ing. Vero - A engenheira de RF",
+            "Don Aurelio - O técnico da velha guarda",
+            "MorXel - A entidade digital",
+            "",
+            "--- INSPIRADO EM ---",
+            "Cada técnico WISP que sobe torres",
+            "com chuva, calor e vento para manter",
+            "as comunidades conectadas.",
+            "",
+            "--- AGRADECIMENTOS ---",
+            "WISPA - Wireless Internet Service",
+            "        Providers Association",
+            "WISPMX - WISPs de México",
+            "ABRINT - Associação Brasileira de",
+            "         Provedores de Internet",
+            "",
+            "--- MÚSICA E SOM ---",
+            "Todo o áudio é gerado por código",
+            "com formas de onda do numpy",
+            "",
+            "--- ARTE ---",
+            "Todos os gráficos são desenhados com",
+            "primitivas do pygame.draw",
+            "Fonte: Outfit (SIL OFL 1.1)",
+            "pygame © 2000-2001 Pete Shinners e outros · LGPL 2.1 · ver THIRD-PARTY-NOTICES",
+            "",
+            "",
+            "Para todos os que conectam",
+            "o mundo, um poste de cada vez.",
+            "",
+            "© 2026 BAND//WIDTH",
+            "Para WISPA, WISPMX & ABRINT",
+            "",
+            "",
+        ],
+    }
 
     def __init__(self):
         self.scroll_y = 0.0
@@ -5301,7 +6512,7 @@ class CreditsScreen:
     def update(self, dt):
         self.scroll_y += self.scroll_speed * dt
         self.char_dance_phase += dt * 3
-        total_h = len(self.CREDITS_LINES) * 40 + 200
+        total_h = len(self.CREDITS_LINES[current_language]) * 40 + 200
         if self.scroll_y > total_h:
             self.done = True
 
@@ -5312,44 +6523,33 @@ class CreditsScreen:
         return False
 
     def draw(self, surface):
-        surface.fill((5, 5, 15))
+        backdrop(surface, 176)
         if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 40)
-            self.font_medium = pygame.font.Font(None, 30)
-        for i, line in enumerate(self.CREDITS_LINES):
+            self.font_large = get_font(40)
+            self.font_medium = get_font(30)
+        for i, line in enumerate(self.CREDITS_LINES[current_language]):
             ly = HEIGHT + i * 40 - int(self.scroll_y)
-            if ly < -40 or ly > HEIGHT + 40:
+            if ly < -40 or ly > HEIGHT - 170:  # abajo bailan los personajes
                 continue
             if line.startswith("---"):
-                color = DIALOG_BORDER
+                color = AMBER
                 font = self.font_medium
             elif line == "BAND//WIDTH":
-                color = CYAN
+                color = CREAM
                 font = self.font_large
-            elif line.startswith("©") or line.startswith("Para"):
-                color = YELLOW
+            elif line.startswith("©") or line.startswith(("Para", "For ")):
+                color = AMBER
                 font = self.font_medium
             else:
                 color = WHITE
                 font = self.font_medium
             txt = font.render(line, True, color)
-            surface.blit(txt, (WIDTH // 2 - txt.get_width() // 2, ly))
-        dance_y = HEIGHT - 60
-        char_classes = [Rico, Vero, DonAurelio, MorXel]
-        spacing = 120
-        start_x = WIDTH // 2 - (len(char_classes) - 1) * spacing // 2
-        for ci, cls in enumerate(char_classes):
-            cx = start_x + ci * spacing
-            bounce = abs(math.sin(self.char_dance_phase + ci * 0.8)) * 10
-            cy = dance_y - int(bounce)
-            char_inst = cls()
-            char_inst.facing_right = True
-            char_inst.anim_state = AnimState.RUN
-            char_inst.anim_frame = int(self.char_dance_phase * 5 + ci * 2) % 8
-            dummy_cam = Camera(WIDTH, HEIGHT)
-            dummy_cam.x = cx - WIDTH // 2
-            dummy_cam.y = cy - HEIGHT // 2
-            char_inst.draw(surface, cx, cy, dummy_cam)
+            put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, ly))
+        surface.blit(beam(640, 40), (WIDTH // 2 - 320, HEIGHT - 44))
+        for i, cls in enumerate((Rico, Vero, DonAurelio, MorXel)):          # la cuadrilla corre sobre la viga
+            bounce = 0 if Motion.reduced else abs(math.sin(self.char_dance_phase + i * 0.8)) * 10
+            frame = 0 if Motion.reduced else int(self.char_dance_phase * 5 + i * 2) % 8
+            stand(surface, hero(cls, 1.3, AnimState.RUN, frame), 1.3, WIDTH // 2 - 210 + i * 140, HEIGHT - 42 - int(bounce))
 
 
 # ============================================================
@@ -5363,47 +6563,35 @@ class HelpScreen:
         self.font_title = None
         self.font_heading = None
         self.font_body = None
-        self.scroll_y = 0
         self.previous_state = None
 
     def handle_input(self, key):
         if key == pygame.K_h or key == pygame.K_ESCAPE:
             return True  # close help
-        elif key == pygame.K_UP:
-            self.scroll_y = max(0, self.scroll_y - 30)
-        elif key == pygame.K_DOWN:
-            self.scroll_y = min(300, self.scroll_y + 30)
         return False
 
     def draw(self, surface):
         if self.font_title is None:
-            self.font_title = pygame.font.Font(None, 52)
-            self.font_heading = pygame.font.Font(None, 36)
-            self.font_body = pygame.font.Font(None, 28)
+            self.font_title = get_font(52)
+            self.font_heading = get_font(36)
+            self.font_body = get_font(28)
 
-        # Dark overlay
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        overlay.fill((0, 0, 0, 210))
-        surface.blit(overlay, (0, 0))
-
-        # Panel background
-        panel_x, panel_y = 80, 30
-        panel_w, panel_h = WIDTH - 160, HEIGHT - 60
-        pygame.draw.rect(surface, (15, 15, 30), (panel_x, panel_y, panel_w, panel_h), border_radius=12)
-        pygame.draw.rect(surface, DIALOG_BORDER, (panel_x, panel_y, panel_w, panel_h), 3, border_radius=12)
+        # Panel background: pantalla completa, sin restos del HUD
+        panel_x, panel_y, panel_w, panel_h = 0, 0, WIDTH, HEIGHT
+        plate(surface, (0, 0, WIDTH, HEIGHT), AMBER, 255)
 
         # Title
-        title_surf = self.font_title.render(t("help_title"), True, CYAN)
-        surface.blit(title_surf, (WIDTH // 2 - title_surf.get_width() // 2, panel_y + 15))
+        title_surf = self.font_title.render(t("help_title"), True, CREAM)
+        put(surface, title_surf, (WIDTH // 2 - title_surf.get_width() // 2, panel_y + 15))
 
         # Decorative line under title
         line_y = panel_y + 60
-        pygame.draw.line(surface, DIALOG_BORDER, (panel_x + 30, line_y), (panel_x + panel_w - 30, line_y), 2)
+        pygame.draw.line(surface, (112, 116, 146), (panel_x + 30, line_y), (panel_x + panel_w - 30, line_y), 2)
 
         # Controls section
-        y = line_y + 15 - self.scroll_y
-        controls_label = self.font_heading.render(t("controls"), True, YELLOW)
-        surface.blit(controls_label, (panel_x + 40, y))
+        y = top = line_y + 15
+        controls_label = self.font_heading.render(t("controls"), True, AMBER)
+        put(surface, controls_label, (panel_x + 40, y))
         y += 40
 
         control_keys = [
@@ -5414,59 +6602,80 @@ class HelpScreen:
             txt = t(ck)
             parts = txt.split(" - ", 1)
             if len(parts) == 2:
-                key_surf = self.font_body.render(parts[0], True, (0, 220, 180))
+                key_surf = self.font_body.render(parts[0], True, AMBER)
                 desc_surf = self.font_body.render(f" - {parts[1]}", True, WHITE)
-                if panel_y + 50 < y < panel_y + panel_h - 30:
-                    surface.blit(key_surf, (panel_x + 60, y))
-                    surface.blit(desc_surf, (panel_x + 60 + key_surf.get_width(), y))
+                put(surface, key_surf, (panel_x + 60, y))
+                put(surface, desc_surf, (panel_x + 60 + key_surf.get_width(), y))
             else:
                 txt_surf = self.font_body.render(txt, True, WHITE)
-                if panel_y + 50 < y < panel_y + panel_h - 30:
-                    surface.blit(txt_surf, (panel_x + 60, y))
+                put(surface, txt_surf, (panel_x + 60, y))
             y += 28
 
         # How to Play section
         y += 15
-        howto_label = self.font_heading.render(t("help_howto_title"), True, YELLOW)
-        if panel_y + 50 < y < panel_y + panel_h - 30:
-            surface.blit(howto_label, (panel_x + 40, y))
+        howto_label = self.font_heading.render(t("help_howto_title"), True, AMBER)
+        put(surface, howto_label, (panel_x + 40, y))
         y += 40
 
         howto_keys = ["help_howto_1", "help_howto_2", "help_howto_3", "help_howto_4", "help_howto_5"]
         for i, hk in enumerate(howto_keys):
             txt = t(hk)
-            bullet = self.font_body.render(f"  {i+1}. {txt}", True, (200, 200, 220))
-            if panel_y + 50 < y < panel_y + panel_h - 30:
-                surface.blit(bullet, (panel_x + 50, y))
+            write(surface, f"{i + 1}. {txt}", 28, (216, 218, 234), panel_x + 60, y, max_w=600)
             y += 30
 
-        # Scoring section
-        y += 15
-        score_label = self.font_heading.render("SCORING", True, YELLOW)
-        if panel_y + 50 < y < panel_y + panel_h - 30:
-            surface.blit(score_label, (panel_x + 40, y))
-        y += 35
+        # Scoring section: a la derecha de los controles
+        y = top
+        col_x = panel_x + 720
+        score_label = self.font_heading.render(t("scoring"), True, AMBER)
+        put(surface, score_label, (col_x, y))
+        y += 40
 
         scoring_info = [
-            ("Excellent Install", "+500"),
-            ("Good Install", "+200"),
-            ("Cable Swing", "+25"),
-            ("Perfect Landing", "+100"),
-            ("No Damage Bonus", "+300"),
-            ("Beat Competitor", "+400"),
-            ("Jammer Destroyed", "+250"),
+            (t("sc_excellent"), f"+{INSTALL_EXCELLENT}"),
+            (t("sc_good"), f"+{INSTALL_GOOD}"),
+            (t("no_damage_bonus"), f"+{NO_DAMAGE}"),
+            (t("sc_competitor"), f"+{BEAT_COMPETITOR}"),
+            (t("sc_jammer"), f"+{JAMMER_DESTROYED}"),
         ]
         for label, pts in scoring_info:
-            if panel_y + 50 < y < panel_y + panel_h - 30:
-                lbl_surf = self.font_body.render(f"  {label}", True, (180, 180, 200))
-                pts_surf = self.font_body.render(pts, True, SIGNAL_GOOD)
-                surface.blit(lbl_surf, (panel_x + 60, y))
-                surface.blit(pts_surf, (panel_x + panel_w - 120, y))
-            y += 26
+            lbl_surf = self.font_body.render(label, True, HUD.TEXT)
+            pts_surf = self.font_body.render(pts, True, SIGNAL_GOOD)
+            put(surface, lbl_surf, (col_x, y))
+            put(surface, pts_surf, (panel_x + panel_w - 50 - pts_surf.get_width(), y))
+            y += 28
+
+        # Lo que se encuentra en el nivel, con su propio dibujo
+        y += 16
+        write(surface, t("hp_title"), 36, AMBER, col_x, y)
+        for i, name in enumerate(("cable", "pole", "antenna", "jammer", "truck", "exit")):
+            oy = y + 36 + i * 58
+            icon = _cached(("help_icon", name, t("exit")), lambda: self._icon(name))
+            surface.blit(icon, icon.get_rect(center=(col_x + 40, oy + 28)))
+            write(surface, t("hp_" + name), 28, HUD.TEXT, col_x + 92, oy + 19, max_w=430)
 
         # Close hint at bottom
-        close_surf = self.font_body.render(t("help_press_close"), True, GRAY)
-        surface.blit(close_surf, (WIDTH // 2 - close_surf.get_width() // 2, panel_y + panel_h - 28))
+        write(surface, t("help_press_close"), 28, MUTED, panel_x + 40, HEIGHT - 42)
+
+    @staticmethod
+    def _icon(name):
+        """El sprite del juego, recortado a lo dibujado y ajustado a 78x54."""
+        s, luck = pygame.Surface((WIDTH, 400), pygame.SRCALPHA), random.getstate()
+        if name == "cable":
+            FiberCable(40, 190, 116, 210).draw(s, _STILL)
+        elif name == "pole":
+            TelecomPole(60, 300, 100).draw(s, _STILL)
+        elif name == "antenna":
+            s.blit(mast_art(False, 1), (28, 220))
+        elif name == "jammer":
+            RFJammer(60, 300).draw_box(s, 60, 300)
+        elif name == "truck":
+            s.blit(ink_sprite(lambda b: Competitor._van(b, 1, "Tolmox"), 100, 110).subsurface((0, 48, 100, 62)), (20, 200))
+        else:
+            s.blit(exit_door(True), (20, 200))
+        random.setstate(luck)                                               # crear estos objetos no gasta el azar de la partida
+        box = s.get_bounding_rect()
+        k = min(78 / box.w, 54 / box.h)
+        return pygame.transform.smoothscale(s.subsurface(box), (int(box.w * k), int(box.h * k))).convert_alpha()
 
 
 # ============================================================
@@ -5478,11 +6687,8 @@ class OptionsScreen:
 
     def __init__(self, audio_engine):
         self.audio = audio_engine
-        self.font_title = None
-        self.font_option = None
-        self.font_value = None
         self.selected = 0
-        self.items = ["music_vol", "sfx_vol", "language", "fullscreen", "screenshake", "credits", "back"]
+        self.items = ["music_vol", "sfx_vol", "language", "fullscreen", "screenshake", "effects", "credits", "back"]
         self.fullscreen_on = False
         self.screenshake_on = True
         self.lang_options = ["EN", "ES", "PT"]
@@ -5509,7 +6715,7 @@ class OptionsScreen:
             elif item == "screenshake":
                 self.screenshake_on = not self.screenshake_on
                 return "toggle_screenshake"
-            elif item == "language":
+            elif item in ("language", "effects"):
                 self._adjust(1)
         elif key == pygame.K_ESCAPE:
             return "back"
@@ -5523,113 +6729,49 @@ class OptionsScreen:
         elif item == "sfx_vol":
             new_vol = self.audio.sfx_volume + direction * 0.1
             self.audio.set_sfx_volume(new_vol)
+        elif item == "effects":
+            Motion.reduced = not Motion.reduced
         elif item == "language":
             self.lang_index = (self.lang_index + direction) % len(self.lang_options)
             global current_language
             current_language = self.lang_options[self.lang_index]
 
     def draw(self, surface):
-        if self.font_title is None:
-            self.font_title = pygame.font.Font(None, 52)
-            self.font_option = pygame.font.Font(None, 36)
-            self.font_value = pygame.font.Font(None, 32)
-
-        surface.fill((10, 10, 25))
-
-        # Title
-        title = self.font_title.render(t("options_title"), True, CYAN)
-        surface.blit(title, (WIDTH // 2 - title.get_width() // 2, 60))
-
-        # Decorative line
-        pygame.draw.line(surface, DIALOG_BORDER, (200, 110), (WIDTH - 200, 110), 2)
-
-        y_start = 150
-        spacing = 65
-
+        backdrop(surface, 60)
+        headline(surface, t("options_title"), 64, CREAM, WIDTH // 2, 40, 0.5)
+        x, y0, w, step = WIDTH // 2 - 370, 128, 740, 62
+        plate(surface, (x, y0, w, step * len(self.items) + 16))
+        on_off = lambda v: t("opt_on") if v else t("opt_off")
+        values = {"language": {"EN": "English", "ES": "Español", "PT": "Português"}[self.lang_options[self.lang_index]],
+                  "fullscreen": on_off(self.fullscreen_on), "screenshake": on_off(self.screenshake_on),
+                  "effects": t("opt_reduced") if Motion.reduced else t("opt_full")}
         for i, item in enumerate(self.items):
-            y = y_start + i * spacing
-            is_sel = (i == self.selected)
-            base_color = CYAN if is_sel else GRAY
+            y, sel = y0 + 10 + i * step, i == self.selected
+            if sel:
+                pygame.draw.rect(surface, INK, (x - 10, y, w + 20, step - 4))
+                pygame.draw.rect(surface, AMBER, (x - 8, y + 2, w + 16, step - 8))
+                pygame.draw.rect(surface, (255, 232, 170), (x - 8, y + 2, w + 16, 3))
+            color = INK if sel else HUD.TEXT
+            write(surface, t("opt_" + item), 36, color, x + 32, y + 18, max_w=380)
+            if item in ("music_vol", "sfx_vol"):
+                self._draw_slider(surface, self.audio.music_volume if item == "music_vol" else self.audio.sfx_volume, x + 440, y + 23, color, sel)
+            elif item in values:
+                write(surface, values[item], 34, INK if sel else AMBER, x + 440, y + 19, max_w=270)
+        draw_hint(surface, t("options_hint"), HEIGHT - 36)
 
-            if is_sel:
-                # Selection highlight
-                hl = pygame.Surface((500, 50), pygame.SRCALPHA)
-                pygame.draw.rect(hl, (0, 150, 220, 30), (0, 0, 500, 50), border_radius=8)
-                surface.blit(hl, (WIDTH // 2 - 250, y - 8))
-                # Arrow
-                pygame.draw.polygon(surface, CYAN, [
-                    (WIDTH // 2 - 240, y + 12),
-                    (WIDTH // 2 - 228, y + 6),
-                    (WIDTH // 2 - 228, y + 18)])
-
-            if item == "music_vol":
-                label = t("opt_music_vol")
-                self._draw_slider(surface, label, self.audio.music_volume, y, base_color)
-            elif item == "sfx_vol":
-                label = t("opt_sfx_vol")
-                self._draw_slider(surface, label, self.audio.sfx_volume, y, base_color)
-            elif item == "language":
-                label = t("opt_language")
-                lang_name = {"EN": "English", "ES": "Espanol", "PT": "Portugues"}
-                val_text = lang_name.get(self.lang_options[self.lang_index], "??")
-                lbl_surf = self.font_option.render(label, True, base_color)
-                val_surf = self.font_value.render(f"< {val_text} >", True, YELLOW)
-                surface.blit(lbl_surf, (WIDTH // 2 - 200, y))
-                surface.blit(val_surf, (WIDTH // 2 + 80, y + 3))
-            elif item == "fullscreen":
-                label = t("opt_fullscreen")
-                val = t("opt_on") if self.fullscreen_on else t("opt_off")
-                lbl_surf = self.font_option.render(label, True, base_color)
-                val_color = SIGNAL_GOOD if self.fullscreen_on else SIGNAL_BAD
-                val_surf = self.font_value.render(val, True, val_color)
-                surface.blit(lbl_surf, (WIDTH // 2 - 200, y))
-                surface.blit(val_surf, (WIDTH // 2 + 120, y + 3))
-            elif item == "screenshake":
-                label = t("opt_screenshake")
-                val = t("opt_on") if self.screenshake_on else t("opt_off")
-                lbl_surf = self.font_option.render(label, True, base_color)
-                val_color = SIGNAL_GOOD if self.screenshake_on else SIGNAL_BAD
-                val_surf = self.font_value.render(val, True, val_color)
-                surface.blit(lbl_surf, (WIDTH // 2 - 200, y))
-                surface.blit(val_surf, (WIDTH // 2 + 120, y + 3))
-            elif item == "credits":
-                lbl_surf = self.font_option.render(t("opt_credits"), True, base_color)
-                surface.blit(lbl_surf, (WIDTH // 2 - lbl_surf.get_width() // 2, y))
-            elif item == "back":
-                lbl_surf = self.font_option.render(t("opt_back"), True, base_color)
-                surface.blit(lbl_surf, (WIDTH // 2 - lbl_surf.get_width() // 2, y))
-
-        # Footer hint
-        hint = self.font_value.render("LEFT/RIGHT to adjust  |  ENTER to select", True, (80, 80, 100))
-        surface.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 50))
-
-    def _draw_slider(self, surface, label, value, y, color):
-        lbl_surf = self.font_option.render(label, True, color)
-        surface.blit(lbl_surf, (WIDTH // 2 - 200, y))
-        # Slider bar
-        bar_x = WIDTH // 2 + 80
-        bar_y = y + 10
-        bar_w = 160
-        bar_h = 12
-        pygame.draw.rect(surface, (40, 40, 60), (bar_x, bar_y, bar_w, bar_h), border_radius=6)
-        fill_w = int(bar_w * value)
-        if fill_w > 0:
-            fill_color = SIGNAL_GOOD if value > 0.3 else SIGNAL_BAD
-            pygame.draw.rect(surface, fill_color, (bar_x, bar_y, fill_w, bar_h), border_radius=6)
-        pygame.draw.rect(surface, color, (bar_x, bar_y, bar_w, bar_h), 2, border_radius=6)
-        # Knob
-        knob_x = bar_x + fill_w
-        pygame.draw.circle(surface, WHITE, (knob_x, bar_y + bar_h // 2), 8)
-        pygame.draw.circle(surface, color, (knob_x, bar_y + bar_h // 2), 8, 2)
-        # Percentage
-        pct = self.font_value.render(f"{int(value * 100)}%", True, color)
-        surface.blit(pct, (bar_x + bar_w + 15, y + 3))
+    @staticmethod
+    def _draw_slider(surface, value, x, y, color, sel):
+        for k in range(10):
+            pygame.draw.rect(surface, color if k < round(value * 10) else (206, 148, 48) if sel else (74, 78, 106), (x + k * 18, y, 14, 16))
+        write(surface, f"{round(value * 100)}%", 32, color, x + 265, y - 2, 1)
 
 
 # ============================================================
 # SECTION 20: SAVE SYSTEM
 # ============================================================
 SAVE_FILE = os.path.join(os.path.expanduser("~"), "bandwidth_save.json")
+# Códigos que cambiaron de nombre: un guardado viejo conserva su efecto
+OLD_CODES = {"MIMOSA": "MICHELADA", "CAMBIUM": "CAMBALACHE"}
 
 
 class SaveManager:
@@ -5639,35 +6781,60 @@ class SaveManager:
         self.data = {
             "selected_language": "ES",
             "easter_eggs_found": [],
+            "reduced_effects": False,
         }
+        self.damaged = False
+        self.locked = False  # archivo dañado que no se pudo apartar: no escribir encima
 
     def save(self, progression, language, easter_eggs=None):
+        self.data["progression"] = progression.to_dict()
+        if easter_eggs is not None:
+            self.data["easter_eggs_found"] = list(easter_eggs)
+        return self.save_settings(language)
+
+    def save_settings(self, language):
+        """Write the file with the current settings and the last known progress."""
+        self.data["selected_language"] = language
+        self.data["reduced_effects"] = Motion.reduced
+        if self.locked:
+            return False
         try:
-            self.data["selected_language"] = language
-            self.data["progression"] = progression.to_dict()
-            if easter_eggs:
-                self.data["easter_eggs_found"] = list(easter_eggs)
-            with open(SAVE_FILE, 'w') as f:
+            tmp = SAVE_FILE + ".tmp"
+            with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump(self.data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, SAVE_FILE)
             return True
         except Exception:
             return False
 
     def load(self):
-        try:
-            if not os.path.exists(SAVE_FILE):
-                return None
-            with open(SAVE_FILE, 'r') as f:
-                self.data = json.load(f)
-            return self.data
-        except Exception:
+        if not os.path.exists(SAVE_FILE):
             return None
-
-    def has_save(self):
-        return os.path.exists(SAVE_FILE)
+        try:
+            with open(SAVE_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if data.get("selected_language", "ES") not in STRINGS:
+                data["selected_language"] = "ES"
+            data["easter_eggs_found"] = list({OLD_CODES.get(c, c) for c in data.get("easter_eggs_found", [])})
+            ProgressionManager().from_dict(data.get("progression", {}))  # lanza si está dañado
+        except Exception:
+            # Apartarlo intacto: el siguiente guardado no debe pisarlo
+            self.damaged = True
+            try:
+                os.replace(SAVE_FILE, SAVE_FILE + time.strftime(".bak-%Y%m%d-%H%M%S"))
+            except OSError:
+                self.locked = True
+            return None
+        self.data = data
+        return self.data
 
     def get_language(self):
         return self.data.get("selected_language", "ES")
+
+    def get_reduced_effects(self):
+        return self.data.get("reduced_effects") is True  # ausente o alterado = efectos completos
 
     def get_easter_eggs(self):
         return set(self.data.get("easter_eggs_found", []))
@@ -5686,6 +6853,9 @@ class SaveManager:
 class BossFight:
     """Final boss: El Senor del Espectro - 4-phase corporate exec fight."""
 
+    # El doble salto desde la azotea (y=652) llega a y=394; el pisotón exige y < boss_y - 50
+    BASE_Y = 500
+
     def __init__(self):
         self.active = False
         self.phase = 1
@@ -5694,7 +6864,7 @@ class BossFight:
         self.max_health = 100.0
         self.phase_health = [25.0, 25.0, 25.0, 25.0]
         self.boss_x = WIDTH - 200.0
-        self.boss_y = 400.0
+        self.boss_y = float(self.BASE_Y)
         self.boss_vx = 0.0
         self.boss_vy = 0.0
         self.attack_timer = 0.0
@@ -5710,15 +6880,14 @@ class BossFight:
         self.transition_timer = 0.0
         self.defeated = False
         self.briefcase_glow = 0.0
-        self.font_large = None
-        self.font_medium = None
-        self.font_small = None
         self.flash_effect = 0
         self.move_phase = 0.0
+        self.hint_time = 0.0
 
     def start(self):
         self.active = True
         self.phase = 1
+        self.hint_time = 3.0
         self.health = self.max_health
         self.defeated = False
         self.projectiles = []
@@ -5727,8 +6896,9 @@ class BossFight:
         self.controls_swapped = False
         self.phase_transition = False
         self.boss_x = float(WIDTH - 200)
-        self.boss_y = 400.0
+        self.boss_y = float(self.BASE_Y)
         self.attack_timer = 2.0
+        self.antennas_to_install = []
 
     def _spawn_fine_projectile(self):
         px = self.boss_x - 20
@@ -5757,9 +6927,10 @@ class BossFight:
     def update(self, dt, player):
         if not self.active or self.defeated:
             return
+        self.hint_time -= dt
         self.briefcase_glow += dt * 3
         self.move_phase += dt * 2
-        self.boss_y = 400 + math.sin(self.move_phase) * 40
+        self.boss_y = self.BASE_Y + math.sin(self.move_phase) * 40
         self.boss_x = WIDTH - 200 + math.sin(self.move_phase * 0.7) * 60
         if self.phase_transition:
             self.transition_timer -= dt
@@ -5770,6 +6941,7 @@ class BossFight:
                     self.defeated = True
                     return
                 self.attack_timer = 2.0
+                self.hint_time = 3.0
                 if self.phase == 4:
                     self._start_antenna_phase()
             return
@@ -5857,6 +7029,28 @@ class BossFight:
             player.vy = JUMP_FORCE
             self.flash_effect = 8
 
+    def _body(self, s, bsx, bsy, bc_glow):
+        suit_color = (40, 40, 60)
+        shirt_color = (220, 220, 230)
+        skin_color = (210, 180, 140)
+        PEN.rect(s, suit_color, (bsx - 18, bsy - 55, 36, 40), border_radius=3)
+        PEN.rect(s, shirt_color, (bsx - 6, bsy - 52, 12, 35))
+        PEN.polygon(s, (150, 30, 30),
+                            [(bsx, bsy - 52), (bsx - 4, bsy - 42), (bsx + 4, bsy - 42)])
+        PEN.circle(s, skin_color, (bsx, bsy - 65), 12)
+        PEN.circle(s, (30, 30, 30), (bsx, bsy - 65), 12, 2)
+        PEN.circle(s, (30, 30, 30), (bsx - 4, bsy - 67), 2)
+        PEN.circle(s, (30, 30, 30), (bsx + 4, bsy - 67), 2)
+        PEN.line(s, (30, 30, 30), (bsx - 3, bsy - 60), (bsx + 3, bsy - 60), 2)
+        PEN.rect(s, (20, 20, 30), (bsx - 14, bsy - 73, 28, 8), border_radius=2)
+        PEN.line(s, skin_color, (bsx - 18, bsy - 50), (bsx - 30, bsy - 35), 4)
+        PEN.line(s, skin_color, (bsx + 18, bsy - 50), (bsx + 30, bsy - 35), 4)
+        PEN.line(s, suit_color, (bsx - 5, bsy - 15), (bsx - 8, bsy), 6)
+        PEN.line(s, suit_color, (bsx + 5, bsy - 15), (bsx + 8, bsy), 6)
+        bc_color = (int(180 + 75 * bc_glow), int(50 * bc_glow), int(200 + 55 * bc_glow))
+        PEN.rect(s, bc_color, (bsx + 25, bsy - 40, 18, 14), border_radius=2)
+        PEN.rect(s, (255, 255, 200), (bsx + 25, bsy - 40, 18, 14), 2, border_radius=2)
+
     def try_install_antenna(self, player_x, player_y):
         for ant in self.antennas_to_install:
             if not ant["installed"]:
@@ -5870,115 +7064,82 @@ class BossFight:
     def draw(self, surface, camera):
         if not self.active:
             return
-        if self.font_large is None:
-            self.font_large = pygame.font.Font(None, 42)
-            self.font_medium = pygame.font.Font(None, 30)
-            self.font_small = pygame.font.Font(None, 22)
-        if self.glitch_active and random.random() < 0.3:
-            offset_x = random.randint(-10, 10)
-            offset_y = random.randint(-5, 5)
-            strip_h = random.randint(20, 80)
-            strip_y = random.randint(0, HEIGHT - strip_h)
+        if self.glitch_active and not Motion.reduced and _VR.random() < 0.3:
+            offset_x = _VR.randint(-10, 10)
+            offset_y = _VR.randint(-5, 5)
+            strip_h = _VR.randint(20, 80)
+            strip_y = _VR.randint(0, HEIGHT - strip_h)
             strip = surface.subsurface((0, strip_y, WIDTH, strip_h)).copy()
             surface.blit(strip, (offset_x, strip_y + offset_y))
         if self.flash_effect > 0:
             flash_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            pygame.draw.rect(flash_surf, (255, 255, 255, self.flash_effect * 15), (0, 0, WIDTH, HEIGHT))
+            pygame.draw.rect(flash_surf, (255, 255, 255, min(40 if Motion.reduced else 255, self.flash_effect * 15)), (0, 0, WIDTH, HEIGHT))
             surface.blit(flash_surf, (0, 0))
-        bsx = int(self.boss_x)
-        bsy = int(self.boss_y)
-        suit_color = (40, 40, 60)
-        shirt_color = (220, 220, 230)
-        skin_color = (210, 180, 140)
-        pygame.draw.rect(surface, suit_color, (bsx - 18, bsy - 55, 36, 40), border_radius=3)
-        pygame.draw.rect(surface, shirt_color, (bsx - 6, bsy - 52, 12, 35))
-        pygame.draw.polygon(surface, (150, 30, 30),
-                            [(bsx, bsy - 52), (bsx - 4, bsy - 42), (bsx + 4, bsy - 42)])
-        pygame.draw.circle(surface, skin_color, (bsx, bsy - 65), 12)
-        pygame.draw.circle(surface, (30, 30, 30), (bsx, bsy - 65), 12, 2)
-        pygame.draw.circle(surface, (30, 30, 30), (bsx - 4, bsy - 67), 2)
-        pygame.draw.circle(surface, (30, 30, 30), (bsx + 4, bsy - 67), 2)
-        pygame.draw.line(surface, (30, 30, 30), (bsx - 3, bsy - 60), (bsx + 3, bsy - 60), 2)
-        pygame.draw.rect(surface, (20, 20, 30), (bsx - 14, bsy - 73, 28, 8), border_radius=2)
-        pygame.draw.line(surface, skin_color, (bsx - 18, bsy - 50), (bsx - 30, bsy - 35), 4)
-        pygame.draw.line(surface, skin_color, (bsx + 18, bsy - 50), (bsx + 30, bsy - 35), 4)
-        pygame.draw.line(surface, suit_color, (bsx - 5, bsy - 15), (bsx - 8, bsy), 6)
-        pygame.draw.line(surface, suit_color, (bsx + 5, bsy - 15), (bsx + 8, bsy), 6)
-        bc_glow = abs(math.sin(self.briefcase_glow))
-        bc_color = (int(180 + 75 * bc_glow), int(50 * bc_glow), int(200 + 55 * bc_glow))
-        pygame.draw.rect(surface, bc_color, (bsx + 25, bsy - 40, 18, 14), border_radius=2)
-        pygame.draw.rect(surface, (255, 255, 200), (bsx + 25, bsy - 40, 18, 14), 2, border_radius=2)
+        bsx, bsy = camera.world_to_screen(self.boss_x, self.boss_y)
+        lv = 3 if Motion.reduced else int(abs(math.sin(self.briefcase_glow)) * 5)
+        aura = _cached(("aura", self.phase), lambda: _glow(120, ((70, 20, 90), (90, 30, 40), (30, 60, 100), (100, 70, 20))[min(3, self.phase - 1)], 1.6))
+        surface.blit(aura, (bsx - 120, bsy - 160), special_flags=pygame.BLEND_RGB_ADD)
+        surface.blit(_cached(("boss", lv), lambda: ink_sprite(lambda s: self._body(s, 56, 92, lv / 5), 112, 100, (1.0, 0.55, 0.8))), (bsx - 56, bsy - 92))
         for proj in self.projectiles:
-            px, py = int(proj["x"]), int(proj["y"])
+            px, py = camera.world_to_screen(proj["x"], proj["y"])
+            pygame.draw.rect(surface, INK, (px - 10, py - 12, 20, 24))
             pygame.draw.rect(surface, (255, 255, 220), (px - 8, py - 10, 16, 20))
-            pygame.draw.rect(surface, (200, 180, 140), (px - 8, py - 10, 16, 20), 1)
             pygame.draw.line(surface, (150, 140, 120), (px - 5, py - 4), (px + 5, py - 4), 1)
             pygame.draw.line(surface, (150, 140, 120), (px - 5, py), (px + 5, py), 1)
             pygame.draw.line(surface, (150, 140, 120), (px - 5, py + 4), (px + 3, py + 4), 1)
         for truck in self.trucks:
-            tx, ty = int(truck["x"]), int(truck["y"])
-            pygame.draw.rect(surface, (200, 30, 30), (tx - 40, ty - 25, 80, 50), border_radius=5)
-            pygame.draw.rect(surface, (30, 30, 30), (tx - 40, ty - 25, 80, 50), 2, border_radius=5)
-            pygame.draw.circle(surface, (40, 40, 40), (tx - 25, ty + 25), 8)
-            pygame.draw.circle(surface, (40, 40, 40), (tx + 25, ty + 25), 8)
+            tx, ty = camera.world_to_screen(truck["x"], truck["y"])
+            Competitor.draw_van(surface, tx - 40, ty + 25, -1, [(0, ty - 80), (WIDTH, ty - 80)], "$$$")
+        if self.antennas_to_install:                                        # las antenas cuelgan de un cable entre dos torres
+            art, first, last = CityArt.current(), self.antennas_to_install[0], self.antennas_to_install[-1]
+            (x0, y), (x1, _) = camera.world_to_screen(first["x"] - 110, first["y"] - 78), camera.world_to_screen(last["x"] + 110, last["y"])
+            for x in (x0, x1):
+                surface.blit(_cached(("pylon", art.idx), lambda: Competitor._pylon(art)), (x - 22, y - 8))
+            pygame.draw.line(surface, INK, (x0, y), (x1, y), 7)
+            pygame.draw.line(surface, (186, 190, 210), (x0, y), (x1, y), 3)
         for ant in self.antennas_to_install:
-            ax, ay = int(ant["x"]), int(ant["y"])
-            if ant["installed"]:
-                pygame.draw.line(surface, SIGNAL_GOOD, (ax, ay), (ax, ay - 40), 3)
-                pygame.draw.line(surface, SIGNAL_GOOD, (ax - 8, ay - 35), (ax + 8, ay - 35), 2)
-                for arc_i in range(3):
-                    ar = 6 + arc_i * 5
-                    arc_s = pygame.Surface((ar * 2 + 4, ar * 2 + 4), pygame.SRCALPHA)
-                    pygame.draw.arc(arc_s, (*SIGNAL_GOOD, 120 - arc_i * 30),
-                                    (2, 2, ar * 2, ar * 2), math.pi * 0.25, math.pi * 0.75, 2)
-                    surface.blit(arc_s, (ax - ar - 2, ay - 40 - ar - 2))
-            else:
-                ant["pulse"] += 0.05
-                pygame.draw.line(surface, (150, 150, 150), (ax, ay), (ax, ay - 40), 3)
-                pygame.draw.line(surface, (150, 150, 150), (ax - 8, ay - 35), (ax + 8, ay - 35), 2)
-                pulse = abs(math.sin(ant["pulse"]))
-                ring_r = int(10 + pulse * 8)
-                rs = pygame.Surface((ring_r * 2 + 4, ring_r * 2 + 4), pygame.SRCALPHA)
-                pygame.draw.circle(rs, (255, 100, 100, int(100 * pulse)), (ring_r + 2, ring_r + 2), ring_r, 2)
-                surface.blit(rs, (ax - ring_r - 2, ay - 40 - ring_r - 2))
-                e_txt = self.font_small.render("E", True, SIGNAL_BAD)
-                surface.blit(e_txt, (ax - e_txt.get_width() // 2, ay - 55))
-        bar_w = 400
-        bar_h = 20
-        bar_x = WIDTH // 2 - bar_w // 2
-        bar_y = 30
-        pygame.draw.rect(surface, (30, 30, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
-        fill_frac = max(0, self.health / self.max_health)
-        fill_w = int(bar_w * fill_frac)
-        if fill_frac > 0.5:
-            bar_color = SIGNAL_BAD
-        elif fill_frac > 0.25:
-            bar_color = ORANGE
-        else:
-            bar_color = SIGNAL_GOOD
-        if fill_w > 0:
-            pygame.draw.rect(surface, bar_color, (bar_x, bar_y, fill_w, bar_h), border_radius=5)
-        pygame.draw.rect(surface, WHITE, (bar_x, bar_y, bar_w, bar_h), 2, border_radius=5)
-        boss_name = self.font_medium.render("EL SENOR DEL ESPECTRO", True, WHITE)
-        surface.blit(boss_name, (WIDTH // 2 - boss_name.get_width() // 2, bar_y - 25))
-        phase_txt = self.font_small.render(f"Phase {self.phase}/{self.max_phase}", True, GRAY)
-        surface.blit(phase_txt, (bar_x + bar_w + 10, bar_y + 2))
-        if self.phase == 4 and self.antenna_countdown > 0:
-            countdown_color = SIGNAL_BAD if self.antenna_countdown < 5 else YELLOW
-            cd_txt = self.font_large.render(f"{self.antenna_countdown:.1f}s", True, countdown_color)
-            surface.blit(cd_txt, (WIDTH // 2 - cd_txt.get_width() // 2, bar_y + bar_h + 10))
-            installed = sum(1 for a in self.antennas_to_install if a["installed"])
-            total = len(self.antennas_to_install)
-            ant_txt = self.font_medium.render(f"Antennas: {installed}/{total}", True, WHITE)
-            surface.blit(ant_txt, (WIDTH // 2 - ant_txt.get_width() // 2, bar_y + bar_h + 50))
+            ax, ay = camera.world_to_screen(ant["x"], ant["y"])
+            ant["pulse"] += 0.05
+            pygame.draw.rect(surface, INK, (ax - 9, ay - 84, 18, 14), border_radius=3)
+            pygame.draw.rect(surface, (186, 190, 210), (ax - 7, ay - 82, 14, 10), border_radius=2)
+            InstallPoint.draw_mast(surface, ax, ay, ant["installed"], ant["pulse"])
         if self.phase_transition:
             trans_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            alpha = int(150 * (1.0 - self.transition_timer / 1.5))
-            pygame.draw.rect(trans_surf, (255, 255, 255, min(255, alpha)), (0, 0, WIDTH, HEIGHT))
+            alpha = int((40 if Motion.reduced else 150) * (1.0 - self.transition_timer / 1.5))
+            pygame.draw.rect(trans_surf, (255, 255, 255, max(0, min(255, alpha))), (0, 0, WIDTH, HEIGHT))
             surface.blit(trans_surf, (0, 0))
-            phase_text = self.font_large.render(f"PHASE {self.phase + 1}", True, (30, 30, 30))
-            surface.blit(phase_text, (WIDTH // 2 - phase_text.get_width() // 2,
-                                      HEIGHT // 2 - phase_text.get_height() // 2))
+            draw_hint(surface, f"{t('phase').upper()} {self.phase + 1}", HEIGHT // 2)
+
+    def draw_hud(self, surface, player, camera):
+        """Va después del HUD: barra al centro de la franja, avisos debajo e icono sobre el jugador."""
+        cx, w = WIDTH // 2, 420
+        write(surface, t("boss_name"), 28, HUD.TEXT, cx, 8, 0.5, w)
+        frac = max(0, self.health / self.max_health)
+        pygame.draw.rect(surface, (40, 40, 58), (cx - w // 2, 34, w, 18))
+        pygame.draw.rect(surface, SIGNAL_BAD if frac > 0.5 else ORANGE if frac > 0.25 else SIGNAL_GOOD, (cx - w // 2, 34, int(w * frac), 18))
+        pygame.draw.rect(surface, WHITE, (cx - w // 2, 34, w, 18), 2)
+        line = f"{t('phase')} {self.phase}/{self.max_phase}"
+        if self.phase == 4 and self.antennas_to_install:
+            line += f"    {t('antennas')} {sum(a['installed'] for a in self.antennas_to_install)}/{len(self.antennas_to_install)}"
+            write(surface, f"{max(0, self.antenna_countdown):.1f} s", 32, (255, 120, 120) if self.antenna_countdown < 5 else YELLOW, cx + w // 2, 60, 1)
+            write(surface, line, 26, HUD.TEXT, cx - w // 2, 63)
+        else:
+            write(surface, line, 26, HUD.TEXT, cx, 63, 0.5)
+        if self.controls_swapped:
+            txt = get_font(28).render(t("swapped"), True, INK)
+            box = pygame.Rect(0, HUD.STRIP_H, txt.get_width() + 66, 31)     # pegada a la franja: no tapa el carril alto
+            box.centerx = cx
+            pygame.draw.rect(surface, INK, (box.x - 3, box.y, box.w + 6, box.h + 3))
+            pygame.draw.rect(surface, AMBER, box)
+            swap_icon(surface, box.x + 26, box.centery, 0.9)
+            surface.blit(txt, (box.x + 50, box.y + 7))
+            if player.alive:
+                px, py = camera.world_to_screen(player.x, player.y - 108)
+                pygame.draw.circle(surface, INK, (px, py), 23)
+                pygame.draw.circle(surface, AMBER, (px, py), 20)
+                swap_icon(surface, px, py)
+        if self.hint_time > 0 and not self.phase_transition and not self.controls_swapped:                # abajo: arriba están las antenas y los camiones
+            draw_hint(surface, t(f"boss_hint_{self.phase}"), HEIGHT - 40)
 
 
 # ============================================================
@@ -6005,7 +7166,6 @@ class Game:
         self.save_manager = SaveManager()
         self.level_generator = LevelGenerator()
         self.install_minigame = InstallationMinigame()
-        self.dialog_manager = DialogManager()
         self.boss_fight = BossFight()
         self.boot_screen = BootScreen()
         self.lang_screen = LanguageSelectScreen()
@@ -6028,16 +7188,43 @@ class Game:
         self.level_install_score = 0
         self.signal_level = 0.8
         self.pause_selected = 0
+        self.paused_from = GameState.PLAYING
         self.death_timer = 0.0
         self.exit_zone_rect = None
+        self.save_failed = False
+        self.saved_progression = None  # partida guardada, mientras una nueva no se guarde
         saved = self.save_manager.load()
         if saved:
             global current_language
             current_language = self.save_manager.get_language()
-            self.save_manager.load_progression(self.progression)
-            self.menu_screen.set_has_save(True)
+            Motion.reduced = self.save_manager.get_reduced_effects()
+            if self.save_manager.load_progression(self.progression):
+                self.menu_screen.set_has_save(True)
             self.menu_screen.easter_found = self.save_manager.get_easter_eggs()
+        elif self.save_manager.damaged:
+            self.menu_screen.flash_msg = t("save_damaged")
+            self.menu_screen.flash_timer = 8.0
+        self.lang_screen.selected = [lang[0] for lang in self.lang_screen.LANGS].index(current_language)
         self._current_music_track = None
+        self.baking = self._scenery(get_city_for_level(min(30, self.progression.get_max_level())))   # fondo del menú
+        self.bake_progress = 0.0
+        self.loading_shown = False
+
+    def _set_progression(self, progression):
+        self.progression = progression
+        self.char_select = CharacterSelectScreen(progression)
+        self.city_map = CityMapScreen(progression)
+
+    def _save(self):
+        self.save_failed = not self.save_manager.save(
+            self.progression, current_language, self.menu_screen.easter_found)
+        # Aunque falle el disco, la partida en memoria es la vigente: Continuar sigue con ella
+        self.saved_progression = None
+        self.menu_screen.set_has_save(True)
+
+    def _save_settings(self):
+        if (current_language, Motion.reduced) != (self.save_manager.get_language(), self.save_manager.get_reduced_effects()):
+            self.save_failed = not self.save_manager.save_settings(current_language)
 
     def _ensure_music(self, track):
         """Start music track if not already playing."""
@@ -6045,16 +7232,46 @@ class Game:
             self.audio.play_music(track)
             self._current_music_track = track
 
+    @staticmethod
+    def _scenery(city_idx, platforms=()):
+        """Generador: hornea la ciudad y las plataformas en pasos cortos y entrega el avance 0..1."""
+        for k in ParallaxBackground(city_idx).bake():
+            yield k * (0.8 if platforms else 1.0)
+        t0 = time.perf_counter()
+        for i, plat in enumerate(platforms):
+            plat.ready(CityArt.active)
+            if time.perf_counter() - t0 > 0.03:
+                yield 0.8 + 0.2 * i / len(platforms)
+                t0 = time.perf_counter()
+
+    def _bake_step(self):
+        """Un paso del escenario pendiente; False cuando no queda nada."""
+        step = next(self.baking, None)
+        self.bake_progress = 1.0 if step is None else step
+        return step is not None
+
+    def _finish_baking(self):
+        while self._bake_step():
+            pass
+
     def _start_level(self, level_num):
         self.current_level_num = level_num
         self.current_city_idx = get_city_for_level(level_num)
         city = CITY_DATA[self.current_city_idx]
         self.current_level = self.level_generator.generate(self.current_city_idx, level_num)
         self.parallax = ParallaxBackground(self.current_city_idx)
+        self.baking = self._scenery(self.current_city_idx, self.current_level.platforms)
+        self.bake_progress = 0.8 if CityArt.get(self.current_city_idx).near else 0.0
         self.camera.set_bounds(0, 0, self.current_level.width, self.current_level.height)
         self.player = Player(self.selected_char_class,
                              self.current_level.spawn_x, self.current_level.spawn_y)
         self.player.set_checkpoint(self.current_level.spawn_x, self.current_level.spawn_y)
+        codes = self.menu_screen.easter_found
+        if "WISPA" in codes:
+            self.player.speed_mult = 1.25
+        if "CAMBALACHE" in codes:
+            ip = self.current_level.install_points[0]
+            self.current_level.npcs.append(AurelioHelper(ip.x - 25, ip.y))
         self.time_remaining = float(self.current_level.time_limit)
         self.level_damage_taken = False
         self.level_install_score = 0
@@ -6062,11 +7279,11 @@ class Game:
         self.death_timer = 0.0
         weather_cfg = city["weather"]
         self.weather.set_rain(weather_cfg.get("rain", 0.0))
-        self.weather.set_heat(weather_cfg.get("heat", False))
         self.weather.set_wind(weather_cfg.get("wind", 0.0))
         self.exit_zone_rect = pygame.Rect(self.current_level.exit_x - 30,
-                                           self.current_level.spawn_y - 80, 60, 80)
+                                           self.current_level.exit_y - 80, 60, 80)
         self.install_minigame.active = False
+        FX.__init__()
         if level_num == 30:
             self.state = GameState.BOSS_FIGHT
             self.boss_fight.start()
@@ -6085,17 +7302,54 @@ class Game:
             under_time=under_time
         )
         self.level_complete_screen.setup(install_score, time_bonus, damage_bonus, stars)
-        self.save_manager.save(self.progression, current_language, self.menu_screen.easter_found)
+        self._save()
         self.state = GameState.LEVEL_COMPLETE
+
+    def _use_special(self):
+        char = self.player.character
+        level = self.current_level
+        if not self.player.alive or char.special_cooldown > 0:
+            return
+        if isinstance(char, Rico) and not self.player.whip_to_pole(level.poles):
+            return  # sin poste al alcance no gasta el cooldown
+        char.activate_special()
+        boss = self.boss_fight if self.state == GameState.BOSS_FIGHT else None
+        if isinstance(char, Vero):
+            for jammer in level.jammers:
+                if math.hypot(jammer.x - self.player.x, jammer.y - self.player.y) <= char.scan_max_radius:
+                    jammer.freeze()
+        elif isinstance(char, DonAurelio):
+            char.place_ghost(self.player.x, self.player.y)
+        elif isinstance(char, MorXel):
+            for jammer in level.jammers:
+                jammer.freeze(char.special_duration_max)
+            for comp in level.competitors:
+                comp.x = (comp.patrol_left + comp.patrol_right) / 2
+            if boss:
+                boss.projectiles.clear()
+                boss.trucks.clear()
+                boss.glitch_active = boss.controls_swapped = False
+
+    def _solid_platforms(self):
+        ghost = getattr(self.player.character, 'ghost_platform', None)
+        return self.current_level.platforms + ([ghost] if ghost else [])
+
+    def _near_install_point(self):
+        for ip in self.current_level.install_points:
+            if not ip.completed and abs(self.player.x - ip.x) < 50 and abs(self.player.y - ip.y) < 60:
+                return ip
+        return None
+
+    def _jammer_penalty(self, x, y):
+        # La antena fantasma de Don Aurelio releva la señal: los jammers no la tocan
+        if getattr(self.player.character, 'ghost_platform', None):
+            return 0.0
+        return sum(j.get_signal_penalty(x, y) for j in self.current_level.jammers)
 
     def _compute_signal_level(self):
         if not self.player or not self.current_level:
             return 0.8
-        base = 0.8
-        for jammer in self.current_level.jammers:
-            if jammer.alive:
-                penalty = jammer.get_signal_penalty(self.player.x, self.player.y) / 100.0
-                base -= penalty
+        base = 0.8 - self._jammer_penalty(self.player.x, self.player.y) / 100.0
         if self.weather.raining:
             base -= self.weather.rain_intensity * 0.1
         return max(0.05, min(1.0, base))
@@ -6127,21 +7381,25 @@ class Game:
             result = self.lang_screen.handle_input(key)
             if result:
                 current_language = result
+                self._save_settings()
                 self.state = GameState.MAIN_MENU
 
         elif self.state == GameState.MAIN_MENU:
-            if key == pygame.K_h:
+            if key == pygame.K_h and not self.menu_screen.code_wants("H"):
                 self.help_screen.previous_state = GameState.MAIN_MENU
-                self.help_screen.scroll_y = 0
                 self.state = GameState.HELP
                 return
             result = self.menu_screen.handle_input(key)
             if result == "start":
-                self.progression = ProgressionManager()
-                self.char_select = CharacterSelectScreen(self.progression)
-                self.city_map = CityMapScreen(self.progression)
+                if self.saved_progression is None:
+                    self.saved_progression = self.progression
+                self._set_progression(ProgressionManager())
                 self.state = GameState.CHAR_SELECT
             elif result == "continue_game":
+                if self.saved_progression is not None:
+                    # Partida nueva que nunca llegó a guardarse: recuperar la anterior
+                    self._set_progression(self.saved_progression)
+                    self.saved_progression = None
                 self.state = GameState.CITY_MAP
             elif result == "select_char":
                 self.state = GameState.CHAR_SELECT
@@ -6155,6 +7413,7 @@ class Game:
 
         elif self.state == GameState.OPTIONS:
             result = self.options_screen.handle_input(key)
+            self._save_settings()
             if result == "back":
                 self.state = GameState.MAIN_MENU
             elif result == "credits":
@@ -6194,6 +7453,7 @@ class Game:
                 else:
                     target_level = first_level
                 self.cutscene.start(result)
+                self.baking = self._scenery(result)                         # se hornea detrás de la escena
                 self.current_city_idx = result
                 self.current_level_num = target_level
                 self.state = GameState.CUTSCENE
@@ -6207,29 +7467,23 @@ class Game:
 
         elif self.state == GameState.PLAYING:
             if key == pygame.K_ESCAPE:
+                self.paused_from = self.state
                 self.state = GameState.PAUSED
                 self.pause_selected = 0
+            elif key == pygame.K_q:
+                self._use_special()
             elif key == pygame.K_h:
                 self.help_screen.previous_state = GameState.PLAYING
-                self.help_screen.scroll_y = 0
                 self.state = GameState.HELP
             elif key == pygame.K_e and self.current_level:
-                near_install = False
-                for ip in self.current_level.install_points:
-                    if not ip.completed:
-                        dx = self.player.x - ip.x
-                        dy = self.player.y - ip.y
-                        if abs(dx) < 50 and abs(dy) < 60:
-                            near_install = True
-                            jammer_pen = 0.0
-                            for j in self.current_level.jammers:
-                                if j.alive:
-                                    jammer_pen += j.get_signal_penalty(ip.x, ip.y)
-                            self.install_minigame.start(
-                                self.player.character.install_skill, jammer_pen)
-                            self.state = GameState.INSTALLING
-                            break
-                if not near_install and self.current_level:
+                ip = self._near_install_point()
+                if ip:
+                    self.install_minigame.start(
+                        self.player.character.install_skill,
+                        self._jammer_penalty(ip.x, ip.y),
+                        perfect="MICHELADA" in self.menu_screen.easter_found)
+                    self.state = GameState.INSTALLING
+                else:
                     self.player.handle_key_down(key, self.current_level.platforms,
                                                  self.current_level.cables,
                                                  self.current_level.poles)
@@ -6246,19 +7500,15 @@ class Game:
                     score = self.install_minigame.get_score()
                     self.player.score += score
                     self.level_install_score += score
-                    for ip in self.current_level.install_points:
-                        if not ip.completed:
-                            dx = self.player.x - ip.x
-                            dy = self.player.y - ip.y
-                            if abs(dx) < 50 and abs(dy) < 60:
-                                ip.completed = True
-                                ip.result = result
-                                break
+                    ip = self._near_install_point()
+                    if ip:
+                        ip.completed = True
+                        ip.result = result
                     if result == "EXCELLENT":
                         self.progression.record_excellent()
                         # Combo: cada EXCELLENT consecutivo en ventana corta sube el contador
                         self.player.combo_count += 1
-                        self.player.combo_timer = 180  # 3s @ 60fps
+                        self.player.combo_timer = 3.0  # segundos
                         # Pequeño shake + ráfaga de partículas para celebración visible
                         if hasattr(self, 'camera') and hasattr(self.camera, 'shake'):
                             self.camera.shake(4)
@@ -6272,12 +7522,12 @@ class Game:
 
         elif self.state == GameState.PAUSED:
             if key == pygame.K_ESCAPE:
-                self.state = GameState.PLAYING
+                self.state = self.paused_from
             elif key == pygame.K_UP or key == pygame.K_DOWN:
                 self.pause_selected = 1 - self.pause_selected
             elif key == pygame.K_RETURN:
                 if self.pause_selected == 0:
-                    self.state = GameState.PLAYING
+                    self.state = self.paused_from
                 else:
                     self.state = GameState.MAIN_MENU
 
@@ -6291,6 +7541,7 @@ class Game:
                     next_city = get_city_for_level(next_level)
                     if next_city != self.current_city_idx:
                         self.cutscene.start(next_city)
+                        self.baking = self._scenery(next_city)
                         self.current_city_idx = next_city
                         self.current_level_num = next_level
                         self.state = GameState.CUTSCENE
@@ -6310,11 +7561,21 @@ class Game:
 
         elif self.state == GameState.BOSS_FIGHT:
             if key == pygame.K_ESCAPE:
+                self.paused_from = self.state
                 self.state = GameState.PAUSED
                 self.pause_selected = 0
+            elif key == pygame.K_h:
+                self.help_screen.previous_state = GameState.BOSS_FIGHT
+                self.state = GameState.HELP
+            elif key == pygame.K_q:
+                self._use_special()
             elif key == pygame.K_e:
                 if self.boss_fight.try_install_antenna(self.player.x, self.player.y):
                     self.particles.emit_signal(self.player.x, self.player.y - 30, SIGNAL_GOOD)
+                else:
+                    self.player.handle_key_down(key, self.current_level.platforms,
+                                                 self.current_level.cables,
+                                                 self.current_level.poles)
             elif self.current_level:
                 self.player.handle_key_down(key, self.current_level.platforms,
                                              self.current_level.cables,
@@ -6326,21 +7587,22 @@ class Game:
             if result:
                 global current_language
                 current_language = result
+                self._save_settings()
                 self.state = GameState.MAIN_MENU
 
     def update(self):
-        dt = self.clock.get_time() / 1000.0
-        dt = min(dt, 0.05)
+        dt = 1.0 / FPS  # paso fijo: run() decide cuántos pasos tocan por frame
 
         # Music management based on state
         if self.state in (GameState.MAIN_MENU, GameState.CHAR_SELECT, GameState.CITY_MAP,
                           GameState.LANG_SELECT, GameState.BOOT, GameState.OPTIONS,
                           GameState.HELP, GameState.CUTSCENE):
             self._ensure_music("menu")
+        elif self.state == GameState.BOSS_FIGHT or (
+                self.state == GameState.PAUSED and self.paused_from == GameState.BOSS_FIGHT):
+            self._ensure_music("boss")
         elif self.state in (GameState.PLAYING, GameState.INSTALLING, GameState.PAUSED):
             self._ensure_music("gameplay")
-        elif self.state == GameState.BOSS_FIGHT:
-            self._ensure_music("boss")
         elif self.state in (GameState.CREDITS, GameState.GAME_OVER, GameState.LEVEL_COMPLETE):
             self._ensure_music("menu")
 
@@ -6377,7 +7639,7 @@ class Game:
                 return
             keys = pygame.key.get_pressed()
             self.player.handle_input(keys)
-            self.player.update(self.current_level.platforms,
+            self.player.update(self._solid_platforms(),
                                self.current_level.cables,
                                self.current_level.poles, dt)
             if getattr(self.player, 'footstep_triggered', False):
@@ -6387,9 +7649,14 @@ class Game:
             self.weather.update(dt, self.camera)
             self.weather.apply_to_player(self.player)
             self.particles.update(dt)
+            FX.update(self.player, self.current_level)
             self.signal_level = self._compute_signal_level()
             self.hud.update(dt, self.player.score)
-            for comp in self.current_level.competitors:
+            char = self.player.character
+            rebooting = isinstance(char, MorXel) and char.special_active  # camiones apagados
+            for comp in list(self.current_level.competitors):
+                if rebooting:
+                    continue
                 comp.update(dt)
                 comp_rect = comp.get_rect()
                 pl_rect = self.player.get_rect()
@@ -6398,7 +7665,7 @@ class Game:
                         self.player.vy = JUMP_FORCE * 0.7
                         self.player.score += BEAT_COMPETITOR
                         self.particles.emit_spark(comp.x + comp.width // 2, comp.y - comp.height)
-                        comp.x = -999
+                        self.current_level.competitors.remove(comp)
                     else:
                         self.player.take_damage(20)
                         self.level_damage_taken = True
@@ -6421,10 +7688,11 @@ class Game:
                                 self.particles.emit_spark(jammer.x, jammer.y - jammer.height)
             for npc in self.current_level.npcs:
                 npc.update(dt)
-                npc.check_proximity(self.player.x, self.player.y)
+                if npc.check_proximity(self.player.x, self.player.y) and isinstance(npc, AurelioHelper):
+                    self.player.health = 100
             for ip in self.current_level.install_points:
                 ip.update(dt)
-            self.time_remaining -= dt
+            self.time_remaining = max(0.0, self.time_remaining - dt)
             if self.time_remaining <= 0:
                 self.player.die()
             if not self.player.alive:
@@ -6433,6 +7701,8 @@ class Game:
                     if self.player.lives > 0:
                         self.player.respawn()
                         self.death_timer = 0.0
+                        if self.time_remaining <= 0:
+                            self.time_remaining = float(self.current_level.time_limit)
                     else:
                         self.game_over_screen.reset()
                         self.state = GameState.GAME_OVER
@@ -6487,19 +7757,22 @@ class Game:
                 self.player.handle_input(SwappedKeys(keys, swapped_keys))
             else:
                 self.player.handle_input(keys)
-            self.player.update(self.current_level.platforms,
+            self.player.update(self._solid_platforms(),
                                self.current_level.cables,
                                self.current_level.poles, dt)
             if getattr(self.player, 'footstep_triggered', False):
                 self.audio.play_sound("footstep")
-            self.camera.set_target(self.player.x, self.player.y)
+            self.camera.set_target(self.player.x, self.player.y - 120)  # el jefe y las antenas van arriba
             self.camera.update()
             self.boss_fight.update(dt, self.player)
+            if self.player.y > self.current_level.height + 100:
+                self.player.take_damage(100)
             self.particles.update(dt)
+            FX.update(self.player, self.current_level)
             self.hud.update(dt, self.player.score)
             if self.boss_fight.defeated:
                 self.progression.complete_level(30, self.player.score + 5000)
-                self.save_manager.save(self.progression, current_language, self.menu_screen.easter_found)
+                self._save()
                 self.credits_screen.reset()
                 self.state = GameState.CREDITS
             if not self.player.alive:
@@ -6523,7 +7796,7 @@ class Game:
             self.lang_screen.draw(surface)
 
         elif self.state == GameState.MAIN_MENU:
-            self.menu_screen.draw(surface)
+            self.menu_screen.draw(surface, self.progression.unlocked_characters)
 
         elif self.state == GameState.CHAR_SELECT:
             self.char_select.draw(surface)
@@ -6542,14 +7815,18 @@ class Game:
             self.install_minigame.draw(surface)
 
         elif self.state == GameState.PAUSED:
-            self._render_gameplay(surface)
+            if self.paused_from == GameState.BOSS_FIGHT:
+                self._render_boss_gameplay(surface)
+            else:
+                self._render_gameplay(surface)
             self._render_pause_overlay(surface)
 
         elif self.state == GameState.LEVEL_COMPLETE:
-            self.level_complete_screen.draw(surface)
+            city = t(CITY_DATA[self.current_city_idx]["name_key"])
+            self.level_complete_screen.draw(surface, self.selected_char_class, f"{city} - {self.current_level_num}")
 
         elif self.state == GameState.GAME_OVER:
-            self.game_over_screen.draw(surface)
+            self.game_over_screen.draw(surface, self.selected_char_class)
 
         elif self.state == GameState.CREDITS:
             self.credits_screen.draw(surface)
@@ -6565,25 +7842,51 @@ class Game:
             prev = self.help_screen.previous_state
             if prev == GameState.PLAYING:
                 self._render_gameplay(surface)
+            elif prev == GameState.BOSS_FIGHT:
+                self._render_boss_gameplay(surface)
             elif prev == GameState.MAIN_MENU:
-                self.menu_screen.draw(surface)
+                self.menu_screen.draw(surface, self.progression.unlocked_characters)
             else:
                 surface.fill(BLACK)
             self.help_screen.draw(surface)
 
+        if self.save_failed and self.state in (GameState.LEVEL_COMPLETE, GameState.CREDITS,
+                                               GameState.MAIN_MENU):
+            warn = fit_text(t("save_failed"), 32, WHITE, WIDTH - 40)
+            pygame.draw.rect(surface, (170, 30, 40), (0, 0, WIDTH, 48))
+            surface.blit(warn, (WIDTH // 2 - warn.get_width() // 2, 24 - warn.get_height() // 2))
+
+        pygame.display.flip()
+
+    def _render_loading(self, surface):
+        """La ciudad se arma capa por capa mientras sube la señal."""
+        self.parallax.draw(surface, self.camera, wait=False)
+        city = t(CITY_DATA[self.current_city_idx]["name_key"])
+        draw_hint(surface, f"{city} - {self.current_level_num}", HEIGHT // 2 - 20)
+        draw_hint(surface, t("loading"), HEIGHT // 2 + 20)
+        for i in range(5):
+            h = 10 + i * 9
+            r = pygame.Rect(WIDTH // 2 - 60 + i * 26, HEIGHT // 2 - 60 - h, 16, h)
+            pygame.draw.rect(surface, INK, r.inflate(4, 4))
+            pygame.draw.rect(surface, SIGNAL_GOOD if self.bake_progress > i / 5 else (74, 76, 100), r)
         pygame.display.flip()
 
     def _render_gameplay(self, surface):
         if not self.current_level:
             surface.fill(SKY_DAY)
             return
+        self._finish_baking()                                               # run() ya lo hizo, salvo sin ventana
         self.parallax.draw(surface, self.camera)
+        FX.ambient(surface, self.camera, self.parallax.art)
+        for comp in self.current_level.competitors:
+            comp.draw_pylons(surface, self.camera)
         for plat in self.current_level.platforms:
             plat.draw(surface, self.camera)
         for cable in self.current_level.cables:
             cable.draw(surface, self.camera)
         for pole in self.current_level.poles:
             pole.draw(surface, self.camera)
+        self._draw_exit(surface)
         for ip in self.current_level.install_points:
             ip.draw(surface, self.camera)
         for comp in self.current_level.competitors:
@@ -6592,68 +7895,86 @@ class Game:
             jammer.draw(surface, self.camera)
         for npc in self.current_level.npcs:
             npc.draw(surface, self.camera)
+        FX.draw(surface, self.camera)
         if self.player:
             self.player.draw(surface, self.camera)
         self.weather.draw(surface, self.camera)
         self.weather.draw_wind_particles(surface, self.camera)
         self.particles.draw(surface, self.camera)
-        if self.exit_zone_rect and self.current_level:
-            all_installed = all(ip.completed for ip in self.current_level.install_points)
-            if all_installed:
-                ex, ey = self.camera.world_to_screen(self.exit_zone_rect.x, self.exit_zone_rect.y)
-                exit_surf = pygame.Surface((60, 80), pygame.SRCALPHA)
-                pulse = abs(math.sin(time.time() * 3)) * 0.4 + 0.3
-                pygame.draw.rect(exit_surf, (0, 255, 120, int(100 * pulse)), (0, 0, 60, 80), border_radius=5)
-                pygame.draw.rect(exit_surf, (0, 255, 120, 180), (0, 0, 60, 80), 3, border_radius=5)
-                surface.blit(exit_surf, (ex, ey))
-                arrow_font = pygame.font.Font(None, 30)
-                arrow_txt = arrow_font.render(">>>", True, SIGNAL_GOOD)
-                surface.blit(arrow_txt, (ex + 10, ey + 30))
-        city_name = CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name"]
+        city_name = t(CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name_key"])
         self.hud.draw(surface, self.player, self.time_remaining,
                       city_name, self.current_level_num, self.signal_level,
                       install_points=getattr(self.current_level, 'install_points', None),
-                      camera=self.camera)
+                      camera=self.camera, exit_rect=self.exit_zone_rect)
+        if self.state == GameState.PLAYING and self._near_install_point():
+            draw_hint(surface, t("install_prompt"), HEIGHT - 50)
+
+    def _draw_exit(self, surface):
+        """Caseta de azotea: cerrada mientras falten antenas; luego abierta, con letrero y flecha."""
+        x, y = self.camera.world_to_screen(*self.exit_zone_rect.midbottom)
+        x -= 8                                                              # solo el dibujo: el letrero cabe completo
+        if not -80 < x < WIDTH + 80:
+            return
+        is_open = all(ip.completed for ip in self.current_level.install_points)
+        surface.blit(exit_door(is_open), (x - 50, y - 124))
+        if is_open:
+            bob = 0 if Motion.reduced else int(math.sin(pygame.time.get_ticks() / 220.0) * 5)
+            for c, g in ((INK, 4), (CREAM, 0)):
+                pygame.draw.polygon(surface, c, [(x - 9 - g, y - 168 + bob - g), (x + 9 + g, y - 168 + bob - g), (x + 9 + g, y - 150 + bob - g), (x + 20 + g * 1.8, y - 150 + bob - g),
+                                                 (x, y - 128 + bob + g * 1.4), (x - 20 - g * 1.8, y - 150 + bob - g), (x - 9 - g, y - 150 + bob - g)])
 
     def _render_boss_gameplay(self, surface):
         if not self.current_level:
             surface.fill((30, 20, 50))
             return
+        self._finish_baking()
         self.parallax.draw(surface, self.camera)
+        FX.ambient(surface, self.camera, self.parallax.art)
         for plat in self.current_level.platforms:
             plat.draw(surface, self.camera)
+        for cable in self.current_level.cables:
+            cable.draw(surface, self.camera)
+        for pole in self.current_level.poles:
+            pole.draw(surface, self.camera)
+        FX.draw(surface, self.camera)
         if self.player:
             self.player.draw(surface, self.camera)
         self.boss_fight.draw(surface, self.camera)
         self.particles.draw(surface, self.camera)
         if self.player:
-            city_name = CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name"]
-            self.hud.draw(surface, self.player, self.time_remaining,
+            city_name = t(CITY_DATA.get(self.current_city_idx, CITY_DATA[0])["name_key"])
+            self.hud.draw(surface, self.player, None,  # el jefe no tiene límite de tiempo
                           city_name, self.current_level_num, self.signal_level)
+            self.boss_fight.draw_hud(surface, self.player, self.camera)
 
     def _render_pause_overlay(self, surface):
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        pygame.draw.rect(overlay, (0, 0, 0, 150), (0, 0, WIDTH, HEIGHT))
-        surface.blit(overlay, (0, 0))
-        font_large = pygame.font.Font(None, 64)
-        font_option = pygame.font.Font(None, 40)
-        pause_text = font_large.render(t("paused"), True, WHITE)
-        surface.blit(pause_text, (WIDTH // 2 - pause_text.get_width() // 2, 200))
-        options = [t("resume"), t("main_menu")]
-        for i, opt in enumerate(options):
-            oy = 340 + i * 60
-            color = CYAN if i == self.pause_selected else GRAY
-            opt_surf = font_option.render(opt, True, color)
-            surface.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy))
-            if i == self.pause_selected:
-                pygame.draw.rect(surface, CYAN,
-                                 (WIDTH // 2 - 120, oy - 5, 240, 40), 2, border_radius=5)
+        veil = _cached(("ink_veil",), lambda: _flat(INK))
+        veil.set_alpha(165)
+        surface.blit(veil, (0, 0))
+        plate(surface, (WIDTH // 2 - 250, 200, 500, 300), AMBER, 255)
+        headline(surface, t("paused"), 84, CREAM, WIDTH // 2, 224, 0.5)
+        menu_list(surface, [t("resume"), t("main_menu")], self.pause_selected, WIDTH // 2 - 200, 330, 400, 62, 40, panel=False)
 
     def run(self):
+        pending = 0.0
         while self.running:
             self.handle_events()
-            self.update()
+            if self.state in (GameState.PLAYING, GameState.BOSS_FIGHT) and self.bake_progress < 1.0:
+                if self.bake_progress < 0.8 or self.loading_shown:
+                    self.loading_shown = True                                # si solo faltan plataformas son milésimas: sin parpadeo
+                    self._render_loading(self.screen)
+                self._bake_step()
+                self.clock.tick(FPS)
+                pending = 0.0                                               # el nivel espera; la pantalla no
+                continue
+            self.loading_shown = False
+            # Máximo 5 pasos por frame: si el equipo se atora, el juego se frena en vez de saltar
+            pending = min(pending + self.clock.get_time() / 1000.0, 5.0 / FPS)
+            while pending >= 1.0 / FPS:
+                self.update()
+                pending -= 1.0 / FPS
             self.render()
+            self._bake_step()                                               # menús y escenas: el fondo se arma mientras tanto
             self.clock.tick(FPS)
         pygame.quit()
         sys.exit()
