@@ -98,7 +98,7 @@ Preparar la Mac (una sola vez, antes de la feria)
 1. Arrastra BANDWIDTH y bandwidth-stand.command a Aplicaciones.
 2. Abre BANDWIDTH una vez con doble clic, acepta la pregunta de macOS y ciérralo.
 3. Haz doble clic en bandwidth-stand.command. macOS lo va a bloquear una vez porque no puede verificar este
-   tipo de archivo. Cierra el aviso con "Listo" u "OK". NO elijas "Mover a la papelera".
+   tipo de archivo. Cierra el aviso con "Listo" u "OK". NO elijas "Mover a la basura".
 4. Abre Ajustes del Sistema > Privacidad y seguridad, baja hasta el aviso de bandwidth-stand.command,
    presiona "Abrir de todos modos" y confirma. Desde entonces abre con doble clic.
    (Otra forma, en Terminal: xattr -d com.apple.quarantine /Applications/bandwidth-stand.command)
@@ -117,8 +117,8 @@ Panel del personal
 
 Detener
 - En el panel, "Cerrar el juego". El lanzador también se detiene.
-- Si el juego se cierra de otra forma, se vuelve a abrir en 5 segundos. Para evitarlo, presiona cualquier
-  tecla en la ventana de Terminal.
+- Si el juego se cierra de otra forma, se vuelve a abrir en 5 segundos. Para evitarlo, presiona S en la
+  ventana de Terminal, que pasa al frente. Ninguna otra tecla lo detiene.
 
 Dónde se guardan las tablas
 - En el archivo bandwidth_booth.json de la carpeta de usuario: los 5 mejores de cada día. Cópialo si quieres

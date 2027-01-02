@@ -77,7 +77,9 @@ For an unattended stand: today's board, any key starts, one 150 s turn across le
 - **Staff panel:** hold Ctrl+Shift+B for 2 s. Up/down and ENTER: go back, clear today's board (ENTER twice), close the game.
   Left/right shows the boards of previous days.
 - **Stop:** "Close the game" in that panel; the launcher stops too. If the game closes any other way, it reopens after 5 s
-  unless someone presses a key in the launcher window (S on Windows).
+  unless someone presses S in the launcher window. No other key stops it.
+- **Without the app:** the launchers run this folder with its `venv`, or else with a Python that has pygame and numpy (on
+  Windows, 3.10 to 3.13: pygame has no build for newer ones). If that is missing they say so and stop.
 - **Any screen returns to the board** after 30 s without input. `F`, `F11`, Cmd+Q, Alt+F4 and the secret codes do nothing.
 - **Gamepad:** stick or D-pad moves, A (Cross) jumps and locks the signal, B or X interact, Y is the special, the rest sprint.
   Not yet tried with a physical one.
