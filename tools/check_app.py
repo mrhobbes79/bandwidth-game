@@ -344,6 +344,8 @@ def check_run(app, window):
         assert got["playing"] == "PLAYING" and got["saved"], got
         assert got["language"] == "PT" and got["completed"] == [1, 2] and got["codes"] == ["MICHELADA"], got
         assert os.listdir(home) == ["bandwidth_save.json"], os.listdir(home)
+        # the detector the stand run relies on does see the save here
+        assert f"{home}/bandwidth_save.json" in got["opened"] and f"{home}/bandwidth_save.json.tmp" in got["written"], got
         print(f"OK audio: {len(got['sounds'])} sounds generated")
         print(f"OK level 1 running ({got['video']}), font from the bundle, old save loaded and saved in HOME, quits")
 
