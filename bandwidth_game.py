@@ -8210,6 +8210,7 @@ class BoothGame(Game):
         pygame.mouse.set_visible(False)
         self.board = BoothBoard()
         self.held = HeldKeys()
+        self.fresh = set()                                                  # apretadas en este turno: soltarlas también es actividad
         self.pads, self.pad_keys = {}, {}
         self.hold = self.notice = 0.0
         self.final = self.rank = self.cursor = 0
@@ -8238,6 +8239,7 @@ class BoothGame(Game):
     def _start_turn(self):
         self._start_level(1)
         self.hud.displayed_score = 0
+        self.fresh.clear()
         self.notice = self.opened = 0.0
         self.help_screen.previous_state = GameState.PLAYING
         self.state = GameState.HELP                                         # el reloj arranca al cerrarla
@@ -8307,7 +8309,7 @@ class BoothGame(Game):
                 self.help_screen.pad = False
                 self._press(event.key)
             elif event.type == pygame.KEYUP:
-                self.held.discard(event.key)
+                self._release(event.key)
             elif event.type == pygame.JOYDEVICEADDED:
                 pad = pygame.joystick.Joystick(event.device_index)
                 self.pads[pad.get_instance_id()] = pad                      # sin esta referencia deja de mandar eventos
@@ -8327,10 +8329,17 @@ class BoothGame(Game):
     def _press(self, key):
         self.idle = 0.0
         self.held.add(key)
+        self.fresh.add(key)
         if self.staff is not None:
             self._staff_key(key)
         else:
             self._handle_key_down(key)
+
+    def _release(self, key):
+        self.held.discard(key)
+        if key in self.fresh:                                               # si no, pasar de 150 a 30 s lo sacaba al soltar
+            self.fresh.discard(key)
+            self.idle = 0.0
 
     def _pad(self, src, key):
         """Cada botón o eje aprieta una tecla y suelta la que tenía."""
@@ -8338,7 +8347,7 @@ class BoothGame(Game):
         if key:
             self.pad_keys[src] = key
         if old != key:
-            self.held.discard(old)
+            self._release(old)
             if key:
                 self.help_screen.pad = True
                 self._press(key)

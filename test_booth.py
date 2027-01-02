@@ -166,6 +166,36 @@ def check_idle():
     assert g.state == S.ATTRACT
 
 
+def check_release():
+    """Soltar algo que se apretó en este turno es actividad: 30 s más. Lo que ya venía apretado de antes, no."""
+    def hold(g, how, down):
+        if how == "tecla":
+            kind, k = (pygame.KEYDOWN if down else pygame.KEYUP), {"key": K.K_RIGHT}
+        elif how == "boton":
+            kind, k = (pygame.JOYBUTTONDOWN if down else pygame.JOYBUTTONUP), {"instance_id": 0, "button": 5}
+        else:
+            kind, k = pygame.JOYAXISMOTION, {"instance_id": 0, "axis": 0, "value": 0.9 if down else 0.0}
+        pygame.event.post(pygame.event.Event(kind, **k))
+        g.handle_events()
+    for how in ("tecla", "boton", "palanca"):
+        g = playing()
+        g.player.lives = 99
+        hold(g, how, True)
+        run(g, 35)
+        hold(g, how, False)
+        run(g, 29)
+        assert g.state == S.PLAYING, f"{how}: soltar tras 35 s lo sacó del turno"
+        run(g, 1.1)
+        assert g.state == S.ATTRACT, how
+    g = booth()                                                             # la misma tecla que empezó el turno, sin soltarla
+    send(g, K.K_SPACE, up=False)
+    run(g, 35)
+    assert g.state == S.HELP
+    release(g, K.K_SPACE)
+    run(g, 0.1)
+    assert g.state == S.ATTRACT, "una tecla de antes del turno no es actividad"
+
+
 def check_board():
     """Top 5 por día; los empates no desplazan; otro día empieza vacío y el anterior se conserva."""
     day = ["2027-03-10"]
@@ -452,7 +482,7 @@ def check_hud_score():
 
 
 if __name__ == "__main__":
-    for check in (check_copy, check_hud_score, check_clock, check_idle, check_board, check_exits, check_pad, check_storage, check_off,
+    for check in (check_copy, check_hud_score, check_clock, check_idle, check_release, check_board, check_exits, check_pad, check_storage, check_off,
                   check_process, check_monkey):
         check()
         print("OK", check.__name__, flush=True)
