@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+import traceback
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from functools import lru_cache
@@ -147,6 +148,8 @@ class GameState(Enum):
     BOSS_FIGHT = auto()
     HELP = auto()
     OPTIONS = auto()
+    ATTRACT = auto()     # solo en el modo stand
+    INITIALS = auto()    # solo en el modo stand
 
 
 class AnimState(Enum):
@@ -325,6 +328,19 @@ STRINGS = {
         "opt_off": "OFF",
         "opt_back": "Back to Menu",
         "opt_credits": "Credits",
+        "today_board": "TODAY'S BOARD",
+        "board_empty": "Empty board. First place is open.",
+        "any_key": "PRESS ANY KEY",
+        "today_rank": "TODAY",
+        "initials": "ENTER YOUR INITIALS",
+        "initials_hint": "Type or use the arrows. ENTER saves.",
+        "times_up": "TIME'S UP",
+        "staff_title": "BOOTH STAFF",
+        "staff_back": "Back to the game",
+        "staff_clear": "Clear today's board",
+        "staff_sure": "ENTER again to clear",
+        "staff_close": "Close the game",
+        "board_unsaved": "The board is not being saved.",
     },
     "ES": {
         "title": "BAND//WIDTH",
@@ -469,6 +485,19 @@ STRINGS = {
         "opt_off": "NO",
         "opt_back": "Volver al Menú",
         "opt_credits": "Créditos",
+        "today_board": "TABLA DE HOY",
+        "board_empty": "Tabla vacía. El primer lugar está libre.",
+        "any_key": "PRESIONA CUALQUIER TECLA",
+        "today_rank": "HOY",
+        "initials": "INGRESA TUS INICIALES",
+        "initials_hint": "Escribe o usa las flechas. ENTER guarda.",
+        "times_up": "SE ACABÓ EL TIEMPO",
+        "staff_title": "PERSONAL DEL STAND",
+        "staff_back": "Volver al juego",
+        "staff_clear": "Borrar la tabla de hoy",
+        "staff_sure": "ENTER otra vez para borrar",
+        "staff_close": "Cerrar el juego",
+        "board_unsaved": "La tabla no se está guardando.",
     },
     "PT": {
         "title": "BAND//WIDTH",
@@ -613,6 +642,19 @@ STRINGS = {
         "opt_off": "NÃO",
         "opt_back": "Voltar ao Menu",
         "opt_credits": "Créditos",
+        "today_board": "RANKING DE HOJE",
+        "board_empty": "Ranking vazio. O primeiro lugar está livre.",
+        "any_key": "APERTE QUALQUER TECLA",
+        "today_rank": "HOJE",
+        "initials": "INSIRA SUAS INICIAIS",
+        "initials_hint": "Digite ou use as setas. ENTER salva.",
+        "times_up": "ACABOU O TEMPO",
+        "staff_title": "EQUIPE DO ESTANDE",
+        "staff_back": "Voltar ao jogo",
+        "staff_clear": "Apagar o ranking de hoje",
+        "staff_sure": "ENTER de novo para apagar",
+        "staff_close": "Fechar o jogo",
+        "board_unsaved": "O ranking não está sendo salvo.",
     },
 }
 
@@ -5937,6 +5979,19 @@ class MainMenuScreen:
 
 
     def draw(self, surface, crew=("Rico",)):
+        self.draw_scene(surface, crew)
+        menu_list(surface, [t(k) for k in self.options], self.selected, 78, 236, 380, 58, 38)
+        plate(surface, (78, HEIGHT - 60, 150, 38))
+        write(surface, t("menu_help"), 28, HUD.TEXT, 153, HEIGHT - 48, 0.5, 130)
+        if self.confirm_new or self.flash_timer > 0:
+            msg = fit_text(t("confirm_new") if self.confirm_new else self.flash_msg, 38, INK, WIDTH - 80)
+            box = msg.get_rect(center=(WIDTH // 2, HEIGHT - 88)).inflate(40, 26)
+            pygame.draw.rect(surface, INK, box.inflate(6, 6))
+            pygame.draw.rect(surface, AMBER, box)
+            surface.blit(msg, (box.x + 20, box.y + 13))
+
+    @staticmethod
+    def draw_scene(surface, crew):
         """La cuadrilla desbloqueada posa en la viga, bajo el cable de fibra: el arte del sitio, hecho pantalla."""
         backdrop(surface)
         fiber(surface, (470, 330), (1330, 96), 13)
@@ -5951,15 +6006,6 @@ class MainMenuScreen:
         sub = fit_text(t("subtitle"), 30, HUD.TEXT, 480)
         plate(surface, (68, 150, sub.get_width() + 32, 40))
         surface.blit(sub, (84, 162))
-        menu_list(surface, [t(k) for k in self.options], self.selected, 78, 236, 380, 58, 38)
-        plate(surface, (78, HEIGHT - 60, 150, 38))
-        write(surface, t("menu_help"), 28, HUD.TEXT, 153, HEIGHT - 48, 0.5, 130)
-        if self.confirm_new or self.flash_timer > 0:
-            msg = fit_text(t("confirm_new") if self.confirm_new else self.flash_msg, 38, INK, WIDTH - 80)
-            box = msg.get_rect(center=(WIDTH // 2, HEIGHT - 88)).inflate(40, 26)
-            pygame.draw.rect(surface, INK, box.inflate(6, 6))
-            pygame.draw.rect(surface, AMBER, box)
-            surface.blit(msg, (box.x + 20, box.y + 13))
 
 
 class CharacterSelectScreen:
@@ -6310,6 +6356,8 @@ class GameOverScreen:
     def __init__(self):
         self.timer = 0.0
         self.selected = 0
+        self.title = "connection_lost"
+        self.options = ("retry", "main_menu")
 
     def reset(self):
         self.timer = 0.0
@@ -6350,9 +6398,9 @@ class GameOverScreen:
             a = i * 2.1 + (0 if still else self.timer * 2.4)
             star(surface, 760 + math.cos(a) * 44, 446 + math.sin(a) * 12, 9, True)
         shake = int(math.sin(self.timer * 15) * 3) if self.timer < 1.0 and not still else 0
-        headline(surface, t("connection_lost"), 108, (255, 104, 104), 70 + shake, 110, max_w=1100)
-        if self.timer > 1.0:
-            menu_list(surface, [t("retry"), t("main_menu")], self.selected, 88, 300, 400, 62, 40)
+        headline(surface, t(self.title), 108, (255, 104, 104), 70 + shake, 110, max_w=1100)
+        if self.timer > 1.0 and self.options:
+            menu_list(surface, [t(k) for k in self.options], self.selected, 88, 300, 400, 62, 40)
 
 
 class CreditsScreen:
@@ -6564,6 +6612,9 @@ class HelpScreen:
         self.font_heading = None
         self.font_body = None
         self.previous_state = None
+        self.rows = ["help_move", "help_jump", "help_sprint", "help_interact",
+                     "help_special", "help_pause", "help_fullscreen", "help_skip", "help_info"]
+        self.close_hint = "help_press_close"
 
     def handle_input(self, key):
         if key == pygame.K_h or key == pygame.K_ESCAPE:
@@ -6594,11 +6645,7 @@ class HelpScreen:
         put(surface, controls_label, (panel_x + 40, y))
         y += 40
 
-        control_keys = [
-            "help_move", "help_jump", "help_sprint", "help_interact",
-            "help_special", "help_pause", "help_fullscreen", "help_skip", "help_info"
-        ]
-        for ck in control_keys:
+        for ck in self.rows:
             txt = t(ck)
             parts = txt.split(" - ", 1)
             if len(parts) == 2:
@@ -6654,7 +6701,8 @@ class HelpScreen:
             write(surface, t("hp_" + name), 28, HUD.TEXT, col_x + 92, oy + 19, max_w=430)
 
         # Close hint at bottom
-        write(surface, t("help_press_close"), 28, MUTED, panel_x + 40, HEIGHT - 42)
+        if self.close_hint:
+            write(surface, t(self.close_hint), 28, MUTED, panel_x + 40, HEIGHT - 42)
 
     @staticmethod
     def _icon(name):
@@ -6774,6 +6822,20 @@ SAVE_FILE = os.path.join(os.path.expanduser("~"), "bandwidth_save.json")
 OLD_CODES = {"MIMOSA": "MICHELADA", "CAMBIUM": "CAMBALACHE"}
 
 
+def write_json(path, data):
+    """Escribe completo o no escribe: un corte a medias deja el archivo anterior intacto."""
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        return True
+    except Exception:
+        return False
+
+
 class SaveManager:
     """Saves and loads game progress to JSON file."""
 
@@ -6798,16 +6860,7 @@ class SaveManager:
         self.data["reduced_effects"] = Motion.reduced
         if self.locked:
             return False
-        try:
-            tmp = SAVE_FILE + ".tmp"
-            with open(tmp, 'w', encoding='utf-8') as f:
-                json.dump(self.data, f, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, SAVE_FILE)
-            return True
-        except Exception:
-            return False
+        return write_json(SAVE_FILE, self.data)
 
     def load(self):
         if not os.path.exists(SAVE_FILE):
@@ -7147,6 +7200,8 @@ class BossFight:
 # ============================================================
 class Game:
     """Main game class tying all systems together."""
+    save_class = SaveManager
+    pause_items = ("resume", "main_menu")
 
     def __init__(self):
         pygame.init()
@@ -7163,7 +7218,7 @@ class Game:
         self.hud = HUD()
         self.cutscene = CutsceneManager()
         self.progression = ProgressionManager()
-        self.save_manager = SaveManager()
+        self.save_manager = self.save_class()
         self.level_generator = LevelGenerator()
         self.install_minigame = InstallationMinigame()
         self.boss_fight = BossFight()
@@ -7590,6 +7645,9 @@ class Game:
                 self._save_settings()
                 self.state = GameState.MAIN_MENU
 
+    def _keys_down(self):
+        return pygame.key.get_pressed()
+
     def update(self):
         dt = 1.0 / FPS  # paso fijo: run() decide cuántos pasos tocan por frame
 
@@ -7637,7 +7695,7 @@ class Game:
         elif self.state == GameState.PLAYING:
             if not self.player or not self.current_level:
                 return
-            keys = pygame.key.get_pressed()
+            keys = self._keys_down()
             self.player.handle_input(keys)
             self.player.update(self._solid_platforms(),
                                self.current_level.cables,
@@ -7740,7 +7798,7 @@ class Game:
         elif self.state == GameState.BOSS_FIGHT:
             if not self.player or not self.current_level:
                 return
-            keys = pygame.key.get_pressed()
+            keys = self._keys_down()
             if self.boss_fight.controls_swapped:
                 swapped_keys = {
                     pygame.K_LEFT: pygame.K_RIGHT,
@@ -7856,7 +7914,11 @@ class Game:
             pygame.draw.rect(surface, (170, 30, 40), (0, 0, WIDTH, 48))
             surface.blit(warn, (WIDTH // 2 - warn.get_width() // 2, 24 - warn.get_height() // 2))
 
+        self._draw_over(surface)
         pygame.display.flip()
+
+    def _draw_over(self, surface):
+        """Lo que el modo stand dibuja encima; en el juego normal, nada."""
 
     def _render_loading(self, surface):
         """La ciudad se arma capa por capa mientras sube la señal."""
@@ -7953,7 +8015,7 @@ class Game:
         surface.blit(veil, (0, 0))
         plate(surface, (WIDTH // 2 - 250, 200, 500, 300), AMBER, 255)
         headline(surface, t("paused"), 84, CREAM, WIDTH // 2, 224, 0.5)
-        menu_list(surface, [t("resume"), t("main_menu")], self.pause_selected, WIDTH // 2 - 200, 330, 400, 62, 40, panel=False)
+        menu_list(surface, [t(k) for k in self.pause_items], self.pause_selected, WIDTH // 2 - 200, 330, 400, 62, 40, panel=False)
 
     def run(self):
         pending = 0.0
@@ -7980,6 +8042,424 @@ class Game:
         sys.exit()
 
 
+# ============================================================
+# SECTION 23: BOOTH MODE (--booth)
+# Stand sin operador: tabla de hoy, cualquier tecla, un turno con un solo reloj, iniciales y de vuelta.
+# ============================================================
+BOOTH_FILE = os.path.join(os.path.expanduser("~"), "bandwidth_booth.json")
+
+
+class BoothSave(SaveManager):
+    """El stand ni lee ni escribe la partida del dueño."""
+
+    def load(self):
+        return None
+
+    def save_settings(self, language):
+        return True
+
+
+class BoothBoard:
+    """Los 5 mejores de cada día: {"2027-03-10": [["ANA", 3450], ...]}. Los días anteriores se conservan."""
+    SIZE = 5
+
+    def __init__(self):
+        self.days = {}
+        self.saved = True
+        try:
+            with open(BOOTH_FILE, encoding="utf-8") as f:
+                data = json.load(f)
+            if not all(re.fullmatch(r"\d{4}-\d\d-\d\d", day) for day in data):
+                raise ValueError("day")
+            self.days = {day: [[str(name)[:3], int(score)] for name, score in rows][:self.SIZE]
+                         for day, rows in data.items()}
+        except FileNotFoundError:
+            pass
+        except Exception:                                                   # dañada: se aparta intacta y se empieza otra
+            try:
+                os.replace(BOOTH_FILE, BOOTH_FILE + time.strftime(".bak-%Y%m%d-%H%M%S"))
+            except OSError:
+                self.saved = False
+
+    @staticmethod
+    def today():
+        return time.strftime("%Y-%m-%d")
+
+    def rows(self, day=None):
+        return self.days.get(day or self.today(), [])
+
+    def rank(self, score):
+        """Lugar que le toca hoy, o None si no entra. En empate gana quien llegó primero."""
+        place = 1 + sum(s >= score for _, s in self.rows())
+        return place if score > 0 and place <= self.SIZE else None
+
+    def add(self, score):
+        """Entra ya como AAA: si nadie firma, así se queda."""
+        entry, rows = ["AAA", score], self.days.setdefault(self.today(), [])
+        rows.insert(self.rank(score) - 1, entry)
+        del rows[self.SIZE:]
+        self.save()
+        return entry
+
+    def clear_today(self):
+        self.days.pop(self.today(), None)
+        self.save()
+
+    def save(self):
+        self.saved = write_json(BOOTH_FILE, self.days)
+
+
+class HeldKeys(set):
+    """Teclas abajo, del teclado o del control, con la forma de pygame.key.get_pressed()."""
+    __getitem__ = set.__contains__
+
+
+class BoothGame(Game):
+    """El juego para una feria. Todo lo propio del stand vive aquí; sin --booth nada de esto corre."""
+    save_class = BoothSave
+    pause_items = ("resume",)
+    TURN, IDLE, HOLD = 150.0, 30.0, 2.0       # segundos: turno completo, sin tocar nada, Ctrl+Shift+B
+    CTRL = {pygame.K_LCTRL, pygame.K_RCTRL}
+    SHIFT = {pygame.K_LSHIFT, pygame.K_RSHIFT}
+    MODIFIERS = CTRL | SHIFT | {pygame.K_LALT, pygame.K_RALT, pygame.K_LMETA, pygame.K_RMETA, pygame.K_CAPSLOCK}
+    LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    PAD_PLAY = {0: pygame.K_SPACE, 1: pygame.K_e, 2: pygame.K_e, 3: pygame.K_q}   # los demás botones corren
+    PAD_ARROWS = {11: pygame.K_UP, 12: pygame.K_DOWN, 13: pygame.K_LEFT, 14: pygame.K_RIGHT}
+
+    def __init__(self, lang="ES"):
+        os.environ.setdefault("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS", "0")      # un aviso del sistema no esconde el juego
+        os.environ.setdefault("SDL_NO_SIGNAL_HANDLERS", "1")                # se ignora QUIT; kill debe seguir cerrando
+        super().__init__()
+        self.lang = lang
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
+        pygame.mouse.set_visible(False)
+        self.board = BoothBoard()
+        self.held = HeldKeys()
+        self.pads, self.pad_keys = {}, {}
+        self.hold = self.notice = 0.0
+        self.final = self.rank = self.cursor = 0
+        self.entry = None
+        self.staff_day, self.staff_sure = "", False
+        self.help_screen.rows = [r for r in self.help_screen.rows if r not in ("help_fullscreen", "help_skip")]
+        self.help_screen.close_hint = None                                  # aquí la cierra cualquier tecla
+        self.game_over_screen.options = ()
+        self._attract()
+
+    # ---- recorrido del visitante
+    def _attract(self):
+        """Volver al inicio: tabla de hoy, en silencio y en el idioma del lanzador."""
+        global current_language
+        current_language = self.lang
+        self.state = GameState.ATTRACT
+        self.turn_left = self.staff = None                                  # staff: opción elegida, o None si está cerrado
+        self.idle = 0.0
+        self.audio.stop_music()
+        self._current_music_track = None
+        self.baking = self._scenery(0)
+        self._bake_step()
+
+    def _start_turn(self):
+        self._start_level(1)
+        self.hud.displayed_score = 0
+        self.notice = 0.0
+        self.help_screen.previous_state = GameState.PLAYING
+        self.state = GameState.HELP                                         # el reloj arranca al cerrarla
+
+    def _complete_level(self):
+        """Encadena el siguiente nivel sin menús; el puntaje se acumula."""
+        score = self.player.score + int(self.turn_left * TIME_BONUS_PER_SEC // 10)
+        if not self.level_damage_taken:
+            score += NO_DAMAGE
+        self._start_level(self.current_level_num % 29 + 1)                  # el jefe no tiene reloj: fuera del turno
+        self.player.score = score
+        self.time_remaining = self.turn_left
+        self.notice = 2.0
+
+    def _end_turn(self, title):
+        self.final = self.player.score
+        self.turn_left = None
+        self.game_over_screen.reset()
+        self.game_over_screen.title = title
+        self.state = GameState.GAME_OVER
+
+    def _after_turn(self):
+        self.rank = self.board.rank(self.final)
+        if self.rank is None:
+            self._attract()
+            return
+        self.entry, self.cursor = self.board.add(self.final), 0
+        self.state = GameState.INITIALS
+
+    def update(self):
+        dt = 1.0 / FPS
+        self.idle += dt
+        # Una tecla sostenida cuenta como alguien jugando, pero una atorada no detiene el stand más de un turno
+        if self.idle >= (self.TURN if self.held else self.IDLE):
+            self._attract()
+        before = self.hold
+        self.hold = before + dt if self.held & self.CTRL and self.held & self.SHIFT and pygame.K_b in self.held else 0.0
+        if before < self.HOLD <= self.hold:
+            self.staff, self.staff_sure, self.staff_day = 0, False, self.board.today()
+        if self.staff is not None:
+            return
+        self.notice -= dt
+        if self.turn_left is not None:
+            self.turn_left -= dt
+            if self.turn_left <= 0:
+                self._end_turn("times_up")
+                return
+            self.time_remaining = self.turn_left + dt                       # el nivel descuenta este mismo paso
+        super().update()
+        if self.state == GameState.GAME_OVER:
+            if self.turn_left is not None:
+                self._end_turn("connection_lost")
+            elif self.game_over_screen.timer > 6.0:
+                self._after_turn()
+
+    # ---- entrada
+    def _keys_down(self):
+        return self.held
+
+    def handle_events(self):
+        """Sin salida para el visitante: ni F, ni F11, ni Cmd+Q o Alt+F4 (QUIT). Cierra el personal desde su panel."""
+        for event in pygame.event.get():
+            if event.type == pygame.KEYDOWN:
+                self._press(event.key)
+            elif event.type == pygame.KEYUP:
+                self.held.discard(event.key)
+            elif event.type == pygame.JOYDEVICEADDED:
+                pad = pygame.joystick.Joystick(event.device_index)
+                self.pads[pad.get_instance_id()] = pad                      # sin esta referencia deja de mandar eventos
+            elif event.type == pygame.JOYDEVICEREMOVED:
+                self.pads.pop(event.instance_id, None)
+                for src in [s for s in self.pad_keys if s[0] == event.instance_id]:
+                    self._pad(src, None)
+            elif event.type in (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP):
+                down = event.type == pygame.JOYBUTTONDOWN
+                self._pad((event.instance_id, event.button), self._pad_button(event.button) if down else None)
+            elif event.type == pygame.JOYHATMOTION:
+                self._pad_stick(event.instance_id, "hat", 0, event.value[0])
+                self._pad_stick(event.instance_id, "hat", 1, -event.value[1])
+            elif event.type == pygame.JOYAXISMOTION and event.axis < 2:
+                self._pad_stick(event.instance_id, "stick", event.axis, event.value)
+
+    def _press(self, key):
+        self.idle = 0.0
+        self.held.add(key)
+        if self.staff is not None:
+            self._staff_key(key)
+        else:
+            self._handle_key_down(key)
+
+    def _pad(self, src, key):
+        """Cada botón o eje aprieta una tecla y suelta la que tenía."""
+        old = self.pad_keys.pop(src, None)
+        if key:
+            self.pad_keys[src] = key
+        if old != key:
+            self.held.discard(old)
+            if key:
+                self._press(key)
+
+    def _pad_button(self, button):
+        if button in self.PAD_ARROWS:
+            return self.PAD_ARROWS[button]
+        if self.state in (GameState.PLAYING, GameState.INSTALLING) and self.staff is None:
+            return self.PAD_PLAY.get(button, pygame.K_LSHIFT)
+        return pygame.K_RETURN
+
+    def _pad_stick(self, pad, name, axis, value):
+        less, more = ((pygame.K_LEFT, pygame.K_RIGHT), (pygame.K_UP, pygame.K_DOWN))[axis]
+        self._pad((pad, name, axis), less if value < -0.6 else more if value > 0.6 else None)
+
+    def _handle_key_down(self, key):
+        global current_language
+        if key in self.MODIFIERS or (key == pygame.K_b and self.held & self.CTRL):
+            return                                                          # el atajo del personal no cuenta como "cualquier tecla"
+        if self.state == GameState.ATTRACT:
+            if key in (pygame.K_LEFT, pygame.K_RIGHT):
+                langs = list(STRINGS)
+                current_language = langs[(langs.index(current_language) + (1 if key == pygame.K_RIGHT else -1)) % len(langs)]
+            else:
+                self._start_turn()
+        elif self.state == GameState.HELP:
+            self.state = self.help_screen.previous_state
+            if self.turn_left is None:
+                self.turn_left = self.TURN
+        elif self.state == GameState.PAUSED:
+            self.state = self.paused_from
+        elif self.state == GameState.GAME_OVER:
+            if self.game_over_screen.timer > 1.5:                           # quien venía saltando no se brinca su puntaje
+                self._after_turn()
+        elif self.state == GameState.INITIALS:
+            self._initials_key(key)
+        else:
+            super()._handle_key_down(key)
+
+    def _initials_key(self, key):
+        i, name, typed = self.cursor, self.entry[0], pygame.key.name(key).upper()
+        if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._attract()
+            return
+        if key in (pygame.K_LEFT, pygame.K_BACKSPACE):
+            self.cursor = max(0, i - 1)
+        elif key == pygame.K_RIGHT:
+            self.cursor = min(2, i + 1)
+        elif key in (pygame.K_UP, pygame.K_DOWN) or (len(typed) == 1 and typed in self.LETTERS):
+            if len(typed) > 1:
+                typed = self.LETTERS[(self.LETTERS.index(name[i]) + (1 if key == pygame.K_UP else -1)) % len(self.LETTERS)]
+            else:
+                self.cursor = min(2, i + 1)
+            self.entry[0] = name[:i] + typed + name[i + 1:]
+            self.board.save()
+
+    def _staff_days(self):
+        return sorted({*self.board.days, self.board.today()})
+
+    def _staff_key(self, key):
+        sure, self.staff_sure = self.staff_sure, False                      # cualquier otra tecla cancela el borrado
+        if key == pygame.K_ESCAPE:
+            self.staff = None
+        elif key in (pygame.K_UP, pygame.K_DOWN):
+            self.staff = (self.staff + (1 if key == pygame.K_DOWN else -1)) % 3
+        elif key in (pygame.K_LEFT, pygame.K_RIGHT):
+            days = self._staff_days()
+            i = days.index(self.staff_day) + (1 if key == pygame.K_RIGHT else -1)
+            self.staff_day = days[max(0, min(len(days) - 1, i))]
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            if self.staff == 0:
+                self.staff = None
+            elif self.staff == 2:
+                self.running = False
+            else:
+                self.staff_day = self.board.today()                         # se ve lo que se va a borrar
+                if sure:
+                    self.board.clear_today()
+                else:
+                    self.staff_sure = True
+
+    # ---- dibujo (docs: booth-mode-comp.html)
+    @staticmethod
+    def _line(surface, text, size, color, x, y, h, align=0.0, max_w=WIDTH):
+        """Texto centrado en un renglón de alto h."""
+        write(surface, text, size, color, x, y + h // 2 - round(size * 0.3), align, max_w)
+
+    @staticmethod
+    def _panel(surface, rect):
+        """Placa con filo completo: sobre el velo, la placa sola no se distingue."""
+        plate(surface, rect, alpha=255)
+        pygame.draw.rect(surface, (112, 116, 146), rect, 2)
+
+    @staticmethod
+    def _veil(surface):
+        MainMenuScreen.draw_scene(surface, CHARACTER_CLASSES)
+        veil = _cached(("ink_veil",), lambda: _flat(INK))
+        veil.set_alpha(235)
+        surface.blit(veil, (0, 0))
+
+    @staticmethod
+    def _arrow(surface, x, y, dx, dy, r=9):
+        """Triángulo ámbar que apunta hacia (dx, dy)."""
+        pygame.draw.polygon(surface, AMBER, [(x + dx * r, y + dy * r), (x - dx * r + dy * r, y - dy * r + dx * r),
+                                             (x - dx * r - dy * r, y - dy * r - dx * r)])
+
+    def _draw_rows(self, surface, rows, x, y, w):
+        if not rows:
+            for i, part in enumerate(re.split(r"(?<=\.) ", t("board_empty"))):
+                self._line(surface, part, 38, HUD.TEXT, x + 22, y + 40 + i * 40, 40, max_w=w - 44)
+        for i, (name, score) in enumerate(rows):
+            color = CREAM if i == 0 else HUD.TEXT
+            self._line(surface, str(i + 1), 38, MUTED, x + 22, y + i * 40, 40)
+            self._line(surface, name, 38, color, x + 66, y + i * 40, 40)
+            self._line(surface, f"{score:,}", 38, color, x + w - 22, y + i * 40, 40, 1)
+
+    def _draw_over(self, surface):
+        if self.staff is not None:
+            self._draw_staff(surface)
+        elif self.state == GameState.ATTRACT:
+            MainMenuScreen.draw_scene(surface, CHARACTER_CLASSES)
+            self._draw_attract(surface)
+        elif self.state == GameState.INITIALS:
+            self._draw_initials(surface)
+        elif self.state == GameState.GAME_OVER:
+            plate(surface, (88, 250, 400, 170), AMBER)
+            self._line(surface, t("score"), 38, HUD.TEXT, 288, 262, 50, 0.5)
+            self._line(surface, f"{self.final:,}", 96, AMBER, 288, 316, 90, 0.5, 360)
+            if self.game_over_screen.timer > 1.5:
+                draw_hint(surface, t("any_key"), 460, 288)
+        elif self.state == GameState.HELP:
+            draw_hint(surface, t("any_key"), HEIGHT - 32)
+            if self.turn_left is not None:                                  # el reloj sigue corriendo: que se vea
+                write(surface, f"{t('time_label')}: {int(self.turn_left) // 60:02d}:{int(self.turn_left) % 60:02d}", 40, AMBER, WIDTH - 40, 20, 1)
+        elif self.state == GameState.PAUSED:
+            self.hud._draw_time(surface, self.time_remaining)
+        elif self.notice > 0:
+            headline(surface, t("level_complete"), 84, SIGNAL_GOOD, WIDTH // 2, 130, 0.5)
+
+    def _draw_attract(self, surface):
+        x, y, w = 66, 234, 406
+        plate(surface, (x, y, w, 318))
+        self._line(surface, t("today_board"), 42, CREAM, x + 22, y + 6, 50, max_w=w - 44)
+        self._draw_rows(surface, self.board.rows(), x, y + 56, w)
+        self._line(surface, t("any_key"), 34, HUD.TEXT, x + 22, y + 258, 52, max_w=w - 44)
+        plate(surface, (76, 656, 250, 44))
+        for i, lang in enumerate(STRINGS):
+            cx = 151 + i * 50
+            if lang == current_language:
+                pygame.draw.rect(surface, AMBER, (cx - 25, 661, 50, 34))
+            self._line(surface, lang, 30, INK if lang == current_language else HUD.TEXT, cx, 656, 44, 0.5)
+        self._arrow(surface, 102, 678, -1, 0)
+        self._arrow(surface, 300, 678, 1, 0)
+
+    def _draw_initials(self, surface):
+        self._veil(surface)
+        x, y, w, mid = 330, 145, 620, WIDTH // 2
+        self._panel(surface, (x, y, w, 430))
+        self._line(surface, f"#{self.rank} {t('today_rank')}", 74, CREAM, mid, y + 16, 84, 0.5)
+        self._line(surface, f"{self.final:,}", 44, HUD.TEXT, mid, y + 100, 40, 0.5)
+        self._line(surface, t("initials"), 36, HUD.TEXT, mid, y + 140, 56, 0.5, w - 60)
+        for i, letter in enumerate(self.entry[0]):
+            box, on = pygame.Rect(mid - 150 + i * 106, y + 221, 88, 100), i == self.cursor
+            pygame.draw.rect(surface, AMBER if on else MUTED, box, 2)
+            self._line(surface, letter, 88, CREAM if on else HUD.TEXT, box.centerx, box.y, 100, 0.5)
+            if on:
+                self._arrow(surface, box.centerx, box.y - 16, 0, -1)
+                self._arrow(surface, box.centerx, box.bottom + 15, 0, 1)
+        self._line(surface, t("initials_hint"), 30, HUD.TEXT, mid, y + 346, 60, 0.5, w - 60)
+
+    def _draw_staff(self, surface):
+        self._veil(surface)
+        x, y, w = 107, 190, 620
+        self._panel(surface, (x, y, w, 340 if self.board.saved else 390))
+        self._line(surface, t("staff_title"), 50, CREAM, x + w // 2, y + 16, 80, 0.5, w - 60)
+        menu_list(surface, [t("staff_back"), t("staff_sure" if self.staff_sure else "staff_clear"), t("staff_close")],
+                  self.staff, x + 12, y + 92, w - 24, 62, 38, panel=False)
+        if not self.board.saved:
+            self._line(surface, t("board_unsaved"), 33, (255, 154, 140), x + w // 2, y + 312, 62, 0.5, w - 60)
+        x, w, days = 747, 406, self._staff_days()                           # al lado, la tabla de cada día
+        self._panel(surface, (x, y, w, 290))
+        self._line(surface, t("today_board") if self.staff_day == self.board.today() else self.staff_day,
+                   42, CREAM, x + w // 2, y + 12, 50, 0.5, w - 100)
+        if self.staff_day != days[0]:
+            self._arrow(surface, x + 30, y + 37, -1, 0)
+        if self.staff_day != days[-1]:
+            self._arrow(surface, x + w - 30, y + 37, 1, 0)
+        self._draw_rows(surface, self.board.rows(self.staff_day), x, y + 72, w)
+
+
+def main():
+    if "--booth" not in sys.argv[1:]:
+        return Game()
+    lang = next((a[7:].upper() for a in sys.argv[1:] if a.startswith("--lang=")), "ES")
+    return BoothGame(lang if lang in STRINGS else "ES")
+
+
 if __name__ == '__main__':
-    game = Game()
-    game.run()
+    try:
+        game = main()
+        game.run()
+    except Exception:
+        if "--booth" not in sys.argv[1:]:
+            raise
+        traceback.print_exc()
+        sys.exit(1)                 # sin el diálogo de error de la app: el lanzador lo reabre

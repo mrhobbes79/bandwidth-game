@@ -21,7 +21,8 @@ subprocess.run(["iconutil", "-c", "icns", iconset, "-o", icns], check=True)
 a = Analysis(
     [at("bandwidth_game.py")],
     datas=[(at("assets/fonts"), "assets/fonts"), (at("licenses"), "licenses"),
-           (at("THIRD-PARTY-NOTICES.txt"), "."), (at("LICENSE.md"), "."), (at("LICENSE-EXCEPTION.md"), ".")],
+           (at("THIRD-PARTY-NOTICES.txt"), "."), (at("LICENSE.md"), "."), (at("LICENSE-EXCEPTION.md"), "."),
+           (at("booth"), "booth")],             # its launcher looks for this folder to know the app has --booth
     # imageext: the game loads no image files, and it drags in SDL_image, libjpeg, libtiff and libwebp.
     # pypm: MIDI ports, unused. ssl, hashlib and lzma would add OpenSSL and XZ to a game that uses neither.
     excludes=["pygame.imageext", "pygame.pypm", "ssl", "_ssl", "_hashlib", "lzma", "_lzma"],

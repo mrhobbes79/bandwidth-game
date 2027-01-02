@@ -67,11 +67,28 @@ Type in the main menu (type it again to turn it off):
 Options > Visual Effects: REDUCED turns off flashes, screen shake, trails and ambient motion. The setting is saved.
 How the look is built: [docs/visual-upgrade.md](docs/visual-upgrade.md).
 
+## Booth mode
+
+For an unattended stand: today's board, any key starts, one 150 s turn across levels, initials, and back.
+
+- **Start:** double-click `booth/bandwidth-stand.command` (macOS) or `booth/bandwidth-stand.bat` (Windows). The language is
+  the `IDIOMA` line of each file. By hand: `python bandwidth_game.py --booth --lang=es`, or
+  `/Applications/BANDWIDTH.app/Contents/MacOS/BANDWIDTH --booth --lang=es`.
+- **Staff panel:** hold Ctrl+Shift+B for 2 s. Up/down and ENTER: go back, clear today's board (ENTER twice), close the game.
+  Left/right shows the boards of previous days.
+- **Stop:** "Close the game" in that panel; the launcher stops too. If the game closes any other way, it reopens after 5 s
+  unless someone presses a key in the launcher window (S on Windows).
+- **Any screen returns to the board** after 30 s without input. `F`, `F11`, Cmd+Q, Alt+F4 and the secret codes do nothing.
+- **Gamepad:** stick or D-pad moves, A (Cross) jumps and locks the signal, B or X interact, Y is the special, the rest sprint.
+  Not yet tried with a physical one.
+- **Files:** only `~/bandwidth_booth.json`, the top 5 of each day. `~/bandwidth_save.json` is never opened.
+
 ## Self-check
 
 ```bash
 python test_bandwidth.py   # level reachability, physics, timers, saves, final boss
 python test_visual.py      # font, every screen and city draws, platform edges stay readable
+python test_booth.py       # booth mode: clock, idle, board, storage, staff panel; off means unchanged
 ```
 
 ## macOS app
