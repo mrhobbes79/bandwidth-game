@@ -6005,7 +6005,7 @@ class MainMenuScreen:
             surface.blit(msg, (box.x + 20, box.y + 13))
 
     @staticmethod
-    def draw_scene(surface, crew):
+    def draw_scene(surface, crew, right=1160):
         """La cuadrilla desbloqueada posa en la viga, bajo el cable de fibra: el arte del sitio, hecho pantalla."""
         backdrop(surface)
         fiber(surface, (470, 330), (1330, 96), 13)
@@ -6013,7 +6013,7 @@ class MainMenuScreen:
         front = [c for c in ("MorXel", "Don Aurelio", "Ing. Vero", "Rico") if c in crew]
         tick = pygame.time.get_ticks() / 1000.0
         for i, name in enumerate(front):
-            x = 1160 - (len(front) - 1 - i) * 156
+            x = right - (len(front) - 1 - i) * 156
             bob = 0 if Motion.reduced else round(math.sin(tick * 1.8 + i * 1.3) * 1.6)
             stand(surface, hero(CHARACTER_CLASSES[name], 2.4), 2.4, x, int(752 - (x - 430) * math.tan(math.radians(15))) - 2 + bob)
         headline(surface, "BAND//WIDTH", 118, CREAM, 60, 48)
@@ -8136,6 +8136,8 @@ class BoothHelp(HelpScreen):
     """Lo mínimo para empezar, legible de pie: cuatro teclas y a dónde hay que llegar."""
     KEYS = ("help_move", "help_jump", "help_sprint", "help_interact")
     GOALS = ("hp_cable", "hp_antenna", "hp_exit")
+    PAD = ("", "A", "LB", "B")                # las mismas acciones en un control tipo Xbox
+    pad = False                               # lo último que se usó fue un control
 
     @staticmethod
     def _wrapped(surface, text, size, color, x, y, w):
@@ -8167,7 +8169,9 @@ class BoothHelp(HelpScreen):
         for i, key in enumerate(self.KEYS):
             x = 170 + i * 313
             cap, what = t(key).split(" - ", 1)
-            if i == 0:
+            if self.pad:
+                self._cap(surface, x, 84, 130, self.PAD[i])
+            elif i == 0:
                 self._cap(surface, x - 74, 84, 140, cap.split(" / ")[0])
                 self._cap(surface, x + 80, 84, 130)
             else:
@@ -8179,6 +8183,8 @@ class BoothHelp(HelpScreen):
             icon = _cached(("booth_icon", key, t("exit")), lambda: self._icon(key[3:], 170, 120))
             surface.blit(icon, icon.get_rect(center=(x, 376)))
             name, what = t(key).split(": ", 1)
+            if self.pad:
+                what = re.sub(r"\bE\b", self.PAD[3], what)
             write(surface, name, 46, AMBER, x, 452, 0.5)
             self._wrapped(surface, what[0].upper() + what[1:], 42, HUD.TEXT, x, 498, 390)
 
@@ -8192,7 +8198,6 @@ class BoothGame(Game):
     SHIFT = {pygame.K_LSHIFT, pygame.K_RSHIFT}
     MODIFIERS = CTRL | SHIFT | {pygame.K_LALT, pygame.K_RALT, pygame.K_LMETA, pygame.K_RMETA, pygame.K_CAPSLOCK}
     LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-    CREW = ("Don Aurelio", "Ing. Vero", "Rico")                             # sin MorXel: ahí va el llamado a jugar
     PAD_PLAY = {0: pygame.K_SPACE, 1: pygame.K_e, 2: pygame.K_e, 3: pygame.K_q}   # los demás botones corren
     PAD_ARROWS = {11: pygame.K_UP, 12: pygame.K_DOWN, 13: pygame.K_LEFT, 14: pygame.K_RIGHT}
 
@@ -8213,7 +8218,6 @@ class BoothGame(Game):
         self.help_screen = BoothHelp()
         self.opened = self.signed_time = 0.0                                # opened: segundos con la ayuda o las iniciales a la vista
         self.signed = None                                                  # renglón recién firmado, para que se encuentre
-        self.pad_used = False
         self.hud.score_format, self.hud.time_size, self.hud.city_y = ",", 46, 46
         self.game_over_screen.options = ()
         self._attract()
@@ -8300,7 +8304,7 @@ class BoothGame(Game):
         """Sin salida para el visitante: ni F, ni F11, ni Cmd+Q o Alt+F4 (QUIT). Cierra el personal desde su panel."""
         for event in pygame.event.get():
             if event.type == pygame.KEYDOWN:
-                self.pad_used = False
+                self.help_screen.pad = False
                 self._press(event.key)
             elif event.type == pygame.KEYUP:
                 self.held.discard(event.key)
@@ -8336,7 +8340,7 @@ class BoothGame(Game):
         if old != key:
             self.held.discard(old)
             if key:
-                self.pad_used = True
+                self.help_screen.pad = True
                 self._press(key)
 
     def _pad_button(self, button):
@@ -8437,8 +8441,9 @@ class BoothGame(Game):
         plate(surface, rect, alpha=255)
         pygame.draw.rect(surface, (112, 116, 146), rect, 2)
 
-    def _veil(self, surface):
-        MainMenuScreen.draw_scene(surface, self.CREW)
+    @staticmethod
+    def _veil(surface):
+        MainMenuScreen.draw_scene(surface, CHARACTER_CLASSES, 1205)
         veil = _cached(("ink_veil",), lambda: _flat(INK))
         veil.set_alpha(235)
         surface.blit(veil, (0, 0))
@@ -8467,7 +8472,7 @@ class BoothGame(Game):
         if self.staff is not None:
             self._draw_staff(surface)
         elif self.state == GameState.ATTRACT:
-            MainMenuScreen.draw_scene(surface, self.CREW)
+            MainMenuScreen.draw_scene(surface, CHARACTER_CLASSES, 1205)
             self._draw_attract(surface)
         elif self.state == GameState.INITIALS:
             self._draw_initials(surface)
@@ -8488,13 +8493,13 @@ class BoothGame(Game):
 
     def _call(self, surface, x, y, align=0.0):
         """El llamado a tocar cualquier tecla (o botón, si lo último que se usó fue un control), latiendo despacio."""
-        txt = get_font(54).render(t("any_button" if self.pad_used else "any_key"), True, INK)
+        txt = get_font(54).render(t("any_button" if self.help_screen.pad else "any_key"), True, INK)
         r = pygame.Rect(x - int((txt.get_width() + 40) * align), y, txt.get_width() + 40, 78)
         k = 0 if Motion.reduced else 0.5 - 0.5 * math.cos(pygame.time.get_ticks() / 320.0)
         pygame.draw.rect(surface, INK, r.inflate(8, 8))
         pygame.draw.rect(surface, [int(a + (b - a) * k * 0.6) for a, b in zip(AMBER, (255, 240, 200))], r)
         pygame.draw.rect(surface, (255, 232, 170), (r.x, r.y, r.w, 3))
-        self._line(surface, t("any_button" if self.pad_used else "any_key"), 54, INK, r.centerx, r.y, r.h, 0.5)
+        self._line(surface, t("any_button" if self.help_screen.pad else "any_key"), 54, INK, r.centerx, r.y, r.h, 0.5)
 
     def _draw_end(self, surface):
         """Fin del turno: si entró a la tabla se celebra; si no, queda la escena de conexión perdida."""

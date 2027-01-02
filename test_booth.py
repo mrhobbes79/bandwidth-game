@@ -296,11 +296,11 @@ def check_pad():
     def press(b):
         post(pygame.JOYBUTTONDOWN, button=b)
         post(pygame.JOYBUTTONUP, button=b)
-    assert not g.pad_used
+    assert not g.help_screen.pad
     press(5)
     run(g, 1.1)
     press(0)
-    assert g.state == S.PLAYING and g.pad_used
+    assert g.state == S.PLAYING and g.help_screen.pad
     run(g, 1)
     x = g.player.x
     post(pygame.JOYAXISMOTION, axis=0, value=0.9)
