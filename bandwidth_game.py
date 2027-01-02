@@ -329,6 +329,10 @@ STRINGS = {
         "opt_back": "Back to Menu",
         "opt_credits": "Credits",
         "today_board": "TODAY'S BOARD",
+        "any_button": "PRESS ANY BUTTON",
+        "staff_keys": "choose|accept|other days|back",
+        "date": "{month} {day}",
+        "months": "January February March April May June July August September October November December",
         "board_empty": "Empty board. First place is open.",
         "any_key": "PRESS ANY KEY",
         "today_rank": "TODAY",
@@ -486,6 +490,10 @@ STRINGS = {
         "opt_back": "Volver al Menú",
         "opt_credits": "Créditos",
         "today_board": "TABLA DE HOY",
+        "any_button": "PRESIONA CUALQUIER BOTÓN",
+        "staff_keys": "elegir|aceptar|otros días|volver",
+        "date": "{day} de {month}",
+        "months": "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
         "board_empty": "Tabla vacía. El primer lugar está libre.",
         "any_key": "PRESIONA CUALQUIER TECLA",
         "today_rank": "HOY",
@@ -643,6 +651,10 @@ STRINGS = {
         "opt_back": "Voltar ao Menu",
         "opt_credits": "Créditos",
         "today_board": "RANKING DE HOJE",
+        "any_button": "APERTE QUALQUER BOTÃO",
+        "staff_keys": "escolher|aceitar|outros dias|voltar",
+        "date": "{day} de {month}",
+        "months": "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro",
         "board_empty": "Ranking vazio. O primeiro lugar está livre.",
         "any_key": "APERTE QUALQUER TECLA",
         "today_rank": "HOJE",
@@ -5002,6 +5014,7 @@ class HUD:
         self.font_small = None
         self.displayed_score = 0
         self.score_lerp_speed = 5.0
+        self.score_format, self.time_size, self.city_y = "", 28, 38         # el modo stand los agranda
         self.low_time_flash = 0.0
 
     def _init_fonts(self):
@@ -5016,7 +5029,8 @@ class HUD:
         if abs(diff) < 2:
             self.displayed_score = actual_score
         else:
-            self.displayed_score += int(diff * min(1.0, self.score_lerp_speed * dt))
+            # Al menos un punto por paso: truncado a cero, se quedaba hasta 11 puntos atrás para siempre
+            self.displayed_score += int(diff * min(1.0, self.score_lerp_speed * dt)) or (1 if diff > 0 else -1)
 
     def _draw_signal_bars(self, surface, signal_level):
         sx, sy = 72, 10
@@ -5042,7 +5056,7 @@ class HUD:
 
     def _draw_score(self, surface):
         self._init_fonts()
-        txt = self.font_medium.render(f"{t('score')}: {self.displayed_score}", True, self.TEXT)
+        txt = self.font_medium.render(f"{t('score')}: {self.displayed_score:{self.score_format}}", True, self.TEXT)
         put(surface, txt, (WIDTH - txt.get_width() - 90, 36))
 
     def _draw_time(self, surface, time_remaining):
@@ -5055,7 +5069,7 @@ class HUD:
             color = (255, int(50 + 100 * flash), int(50 * flash))
         else:
             color = self.TEXT
-        txt = self.font_medium.render(f"{t('time_label')}: {time_str}", True, color)
+        txt = get_font(self.time_size).render(f"{t('time_label')}: {time_str}", True, color)
         put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 10))
 
     def _draw_lives(self, surface, lives):
@@ -5081,7 +5095,7 @@ class HUD:
     def _draw_city_level(self, surface, city_name, level_num):
         self._init_fonts()
         txt = self.font_small.render(f"{city_name} - {level_num}", True, self.TEXT)
-        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, 38))
+        put(surface, txt, (WIDTH // 2 - txt.get_width() // 2, self.city_y))
 
     def _draw_special_cooldown(self, surface, cooldown, max_cooldown):
         cx, cy = WIDTH - 46, self.STRIP_H // 2
@@ -6311,21 +6325,8 @@ class LevelCompleteScreen:
         return False
 
     def draw(self, surface, cls=None, place=""):
-        backdrop(surface)
-        cls = cls or Rico
-        # a la izquierda, la antena que quedó en línea y quien la instaló
-        mast, k = mast_art(True, 3), self.display_timer
-        surface.blit(mast, (300 - 96, 560 - 243))
-        for i in range(3):
-            v = 0.3 * i + 0.1 if Motion.reduced else (k * 0.45 + i / 3) % 1
-            r = 50 + v * 150
-            pts = [(300 + math.cos(a) * r, 396 - math.sin(a) * r) for a in np.linspace(math.pi * 0.22, math.pi * 0.78, 40)]
-            for c, wd in ((INK, 10), (tuple(int(a * (1 - v * 0.7) + b * v * 0.7) for a, b in zip(SIGNAL_GOOD, INK)), 6)):
-                for p, q in zip(pts, pts[1:]):
-                    PEN._thick(surface, c, p, q, wd)
-        jump = 0 if Motion.reduced else int(abs(math.sin(k * 4)) * 14)
-        stand(surface, hero(cls, 2.6, AnimState.JUMP if jump > 5 else AnimState.IDLE), 2.6, 160, 562 - jump)
-        surface.blit(beam(560, 64), (-40, 560))
+        k = self.display_timer
+        self.draw_scene(surface, cls or Rico, k)
         px, py, pw = 560, 176, 640
         headline(surface, t("level_complete"), 84, SIGNAL_GOOD, px + pw // 2, 42, 0.5, 660)
         if place:
@@ -6348,6 +6349,23 @@ class LevelCompleteScreen:
             star(surface, px + pw // 2 - 100 + i * 100, py + 346, 38 + int(14 * pop), i < self.stars and k > 3.0 + i * 0.18)
         if k > 3.5:
             draw_hint(surface, t("next_level"), HEIGHT - 62)
+
+    @staticmethod
+    def draw_scene(surface, cls, k):
+        """A la izquierda, la antena que quedó en línea y quien la instaló."""
+        backdrop(surface)
+        mast = mast_art(True, 3)
+        surface.blit(mast, (300 - 96, 560 - 243))
+        for i in range(3):
+            v = 0.3 * i + 0.1 if Motion.reduced else (k * 0.45 + i / 3) % 1
+            r = 50 + v * 150
+            pts = [(300 + math.cos(a) * r, 396 - math.sin(a) * r) for a in np.linspace(math.pi * 0.22, math.pi * 0.78, 40)]
+            for c, wd in ((INK, 10), (tuple(int(a * (1 - v * 0.7) + b * v * 0.7) for a, b in zip(SIGNAL_GOOD, INK)), 6)):
+                for p, q in zip(pts, pts[1:]):
+                    PEN._thick(surface, c, p, q, wd)
+        jump = 0 if Motion.reduced else int(abs(math.sin(k * 4)) * 14)
+        stand(surface, hero(cls, 2.6, AnimState.JUMP if jump > 5 else AnimState.IDLE), 2.6, 160, 562 - jump)
+        surface.blit(beam(560, 64), (-40, 560))
 
 
 class GameOverScreen:
@@ -6612,9 +6630,6 @@ class HelpScreen:
         self.font_heading = None
         self.font_body = None
         self.previous_state = None
-        self.rows = ["help_move", "help_jump", "help_sprint", "help_interact",
-                     "help_special", "help_pause", "help_fullscreen", "help_skip", "help_info"]
-        self.close_hint = "help_press_close"
 
     def handle_input(self, key):
         if key == pygame.K_h or key == pygame.K_ESCAPE:
@@ -6645,7 +6660,11 @@ class HelpScreen:
         put(surface, controls_label, (panel_x + 40, y))
         y += 40
 
-        for ck in self.rows:
+        control_keys = [
+            "help_move", "help_jump", "help_sprint", "help_interact",
+            "help_special", "help_pause", "help_fullscreen", "help_skip", "help_info"
+        ]
+        for ck in control_keys:
             txt = t(ck)
             parts = txt.split(" - ", 1)
             if len(parts) == 2:
@@ -6701,12 +6720,11 @@ class HelpScreen:
             write(surface, t("hp_" + name), 28, HUD.TEXT, col_x + 92, oy + 19, max_w=430)
 
         # Close hint at bottom
-        if self.close_hint:
-            write(surface, t(self.close_hint), 28, MUTED, panel_x + 40, HEIGHT - 42)
+        write(surface, t("help_press_close"), 28, MUTED, panel_x + 40, HEIGHT - 42)
 
     @staticmethod
-    def _icon(name):
-        """El sprite del juego, recortado a lo dibujado y ajustado a 78x54."""
+    def _icon(name, w=78, h=54):
+        """El sprite del juego, recortado a lo dibujado y ajustado a w x h."""
         s, luck = pygame.Surface((WIDTH, 400), pygame.SRCALPHA), random.getstate()
         if name == "cable":
             FiberCable(40, 190, 116, 210).draw(s, _STILL)
@@ -6722,7 +6740,7 @@ class HelpScreen:
             s.blit(exit_door(True), (20, 200))
         random.setstate(luck)                                               # crear estos objetos no gasta el azar de la partida
         box = s.get_bounding_rect()
-        k = min(78 / box.w, 54 / box.h)
+        k = min(w / box.w, h / box.h)
         return pygame.transform.smoothscale(s.subsurface(box), (int(box.w * k), int(box.h * k))).convert_alpha()
 
 
@@ -8013,7 +8031,7 @@ class Game:
         veil = _cached(("ink_veil",), lambda: _flat(INK))
         veil.set_alpha(165)
         surface.blit(veil, (0, 0))
-        plate(surface, (WIDTH // 2 - 250, 200, 500, 300), AMBER, 255)
+        plate(surface, (WIDTH // 2 - 250, 200, 500, 176 + 62 * len(self.pause_items)), AMBER, 255)
         headline(surface, t("paused"), 84, CREAM, WIDTH // 2, 224, 0.5)
         menu_list(surface, [t(k) for k in self.pause_items], self.pause_selected, WIDTH // 2 - 200, 330, 400, 62, 40, panel=False)
 
@@ -8069,7 +8087,7 @@ class BoothBoard:
         try:
             with open(BOOTH_FILE, encoding="utf-8") as f:
                 data = json.load(f)
-            if not all(re.fullmatch(r"\d{4}-\d\d-\d\d", day) for day in data):
+            if not all(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])-\d\d", day) for day in data):
                 raise ValueError("day")
             self.days = {day: [[str(name)[:3], int(score)] for name, score in rows][:self.SIZE]
                          for day, rows in data.items()}
@@ -8114,6 +8132,57 @@ class HeldKeys(set):
     __getitem__ = set.__contains__
 
 
+class BoothHelp(HelpScreen):
+    """Lo mínimo para empezar, legible de pie: cuatro teclas y a dónde hay que llegar."""
+    KEYS = ("help_move", "help_jump", "help_sprint", "help_interact")
+    GOALS = ("hp_cable", "hp_antenna", "hp_exit")
+
+    @staticmethod
+    def _wrapped(surface, text, size, color, x, y, w):
+        """Texto centrado en x, en los renglones que hagan falta."""
+        line = ""
+        for word in text.split(" ") + [None]:
+            test = f"{line} {word}".strip() if word else None
+            if test is None or (line and get_font(size).render(test, True, color).get_width() > w):
+                write(surface, line, size, color, x, y, 0.5)
+                line, y = word, y + size
+            else:
+                line = test
+
+    @staticmethod
+    def _cap(surface, x, y, w, text=None):
+        """Tecla grande centrada en x; sin texto lleva las flechas."""
+        r = pygame.Rect(x - w // 2, y, w, 82)
+        pygame.draw.rect(surface, MUTED, r.move(0, 7), border_radius=12)
+        pygame.draw.rect(surface, CREAM, r, border_radius=12)
+        if text:
+            write(surface, text, 50, INK, x, y + 41 - 15, 0.5)
+        else:
+            for d in (-1, 1):
+                pygame.draw.polygon(surface, INK, [(x + d * 44, y + 41), (x + d * 14, y + 24), (x + d * 14, y + 58)])
+
+    def draw(self, surface):
+        plate(surface, (0, 0, WIDTH, HEIGHT), AMBER, 255)
+        write(surface, t("controls"), 52, CREAM, WIDTH // 2, 24, 0.5)
+        for i, key in enumerate(self.KEYS):
+            x = 170 + i * 313
+            cap, what = t(key).split(" - ", 1)
+            if i == 0:
+                self._cap(surface, x - 74, 84, 140, cap.split(" / ")[0])
+                self._cap(surface, x + 80, 84, 130)
+            else:
+                self._cap(surface, x, 84, max(100, get_font(50).render(cap, True, INK).get_width() + 50), cap)
+            self._wrapped(surface, what, 42, HUD.TEXT, x, 196, 300)
+        pygame.draw.line(surface, (112, 116, 146), (40, 292), (WIDTH - 40, 292), 2)
+        for i, key in enumerate(self.GOALS):
+            x = 223 + i * 417
+            icon = _cached(("booth_icon", key, t("exit")), lambda: self._icon(key[3:], 170, 120))
+            surface.blit(icon, icon.get_rect(center=(x, 376)))
+            name, what = t(key).split(": ", 1)
+            write(surface, name, 46, AMBER, x, 452, 0.5)
+            self._wrapped(surface, what[0].upper() + what[1:], 42, HUD.TEXT, x, 498, 390)
+
+
 class BoothGame(Game):
     """El juego para una feria. Todo lo propio del stand vive aquí; sin --booth nada de esto corre."""
     save_class = BoothSave
@@ -8123,6 +8192,7 @@ class BoothGame(Game):
     SHIFT = {pygame.K_LSHIFT, pygame.K_RSHIFT}
     MODIFIERS = CTRL | SHIFT | {pygame.K_LALT, pygame.K_RALT, pygame.K_LMETA, pygame.K_RMETA, pygame.K_CAPSLOCK}
     LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    CREW = ("Don Aurelio", "Ing. Vero", "Rico")                             # sin MorXel: ahí va el llamado a jugar
     PAD_PLAY = {0: pygame.K_SPACE, 1: pygame.K_e, 2: pygame.K_e, 3: pygame.K_q}   # los demás botones corren
     PAD_ARROWS = {11: pygame.K_UP, 12: pygame.K_DOWN, 13: pygame.K_LEFT, 14: pygame.K_RIGHT}
 
@@ -8140,8 +8210,11 @@ class BoothGame(Game):
         self.final = self.rank = self.cursor = 0
         self.entry = None
         self.staff_day, self.staff_sure = "", False
-        self.help_screen.rows = [r for r in self.help_screen.rows if r not in ("help_fullscreen", "help_skip")]
-        self.help_screen.close_hint = None                                  # aquí la cierra cualquier tecla
+        self.help_screen = BoothHelp()
+        self.opened = self.signed_time = 0.0                                # opened: segundos con la ayuda o las iniciales a la vista
+        self.signed = None                                                  # renglón recién firmado, para que se encuentre
+        self.pad_used = False
+        self.hud.score_format, self.hud.time_size, self.hud.city_y = ",", 46, 46
         self.game_over_screen.options = ()
         self._attract()
 
@@ -8161,7 +8234,7 @@ class BoothGame(Game):
     def _start_turn(self):
         self._start_level(1)
         self.hud.displayed_score = 0
-        self.notice = 0.0
+        self.notice = self.opened = 0.0
         self.help_screen.previous_state = GameState.PLAYING
         self.state = GameState.HELP                                         # el reloj arranca al cerrarla
 
@@ -8177,6 +8250,7 @@ class BoothGame(Game):
 
     def _end_turn(self, title):
         self.final = self.player.score
+        self.rank = self.board.rank(self.final)
         self.turn_left = None
         self.game_over_screen.reset()
         self.game_over_screen.title = title
@@ -8187,7 +8261,7 @@ class BoothGame(Game):
         if self.rank is None:
             self._attract()
             return
-        self.entry, self.cursor = self.board.add(self.final), 0
+        self.entry, self.cursor, self.opened = self.board.add(self.final), 0, 0.0
         self.state = GameState.INITIALS
 
     def update(self):
@@ -8200,6 +8274,8 @@ class BoothGame(Game):
         self.hold = before + dt if self.held & self.CTRL and self.held & self.SHIFT and pygame.K_b in self.held else 0.0
         if before < self.HOLD <= self.hold:
             self.staff, self.staff_sure, self.staff_day = 0, False, self.board.today()
+        self.opened += dt
+        self.signed_time -= dt
         if self.staff is not None:
             return
         self.notice -= dt
@@ -8224,6 +8300,7 @@ class BoothGame(Game):
         """Sin salida para el visitante: ni F, ni F11, ni Cmd+Q o Alt+F4 (QUIT). Cierra el personal desde su panel."""
         for event in pygame.event.get():
             if event.type == pygame.KEYDOWN:
+                self.pad_used = False
                 self._press(event.key)
             elif event.type == pygame.KEYUP:
                 self.held.discard(event.key)
@@ -8259,6 +8336,7 @@ class BoothGame(Game):
         if old != key:
             self.held.discard(old)
             if key:
+                self.pad_used = True
                 self._press(key)
 
     def _pad_button(self, button):
@@ -8283,22 +8361,26 @@ class BoothGame(Game):
             else:
                 self._start_turn()
         elif self.state == GameState.HELP:
-            self.state = self.help_screen.previous_state
             if self.turn_left is None:
+                if self.opened < 1.0:                                    # dos toques seguidos no se la saltan
+                    return
                 self.turn_left = self.TURN
+            self.state = self.help_screen.previous_state
         elif self.state == GameState.PAUSED:
             self.state = self.paused_from
         elif self.state == GameState.GAME_OVER:
             if self.game_over_screen.timer > 1.5:                           # quien venía saltando no se brinca su puntaje
                 self._after_turn()
         elif self.state == GameState.INITIALS:
-            self._initials_key(key)
+            if self.opened >= 1.0:                                          # quien sigue apretando botones no firma AAA sin querer
+                self._initials_key(key)
         else:
             super()._handle_key_down(key)
 
     def _initials_key(self, key):
         i, name, typed = self.cursor, self.entry[0], pygame.key.name(key).upper()
         if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self.signed, self.signed_time = self.entry, 8.0
             self._attract()
             return
         if key in (pygame.K_LEFT, pygame.K_BACKSPACE):
@@ -8312,6 +8394,11 @@ class BoothGame(Game):
                 self.cursor = min(2, i + 1)
             self.entry[0] = name[:i] + typed + name[i + 1:]
             self.board.save()
+
+    @staticmethod
+    def _day_name(day):
+        _, month, number = day.split("-")
+        return t("date").format(day=int(number), month=t("months").split()[int(month) - 1])
 
     def _staff_days(self):
         return sorted({*self.board.days, self.board.today()})
@@ -8336,7 +8423,7 @@ class BoothGame(Game):
                 if sure:
                     self.board.clear_today()
                 else:
-                    self.staff_sure = True
+                    self.staff_sure = bool(self.board.rows())               # vacía no hay nada que confirmar
 
     # ---- dibujo (docs: booth-mode-comp.html)
     @staticmethod
@@ -8350,9 +8437,8 @@ class BoothGame(Game):
         plate(surface, rect, alpha=255)
         pygame.draw.rect(surface, (112, 116, 146), rect, 2)
 
-    @staticmethod
-    def _veil(surface):
-        MainMenuScreen.draw_scene(surface, CHARACTER_CLASSES)
+    def _veil(self, surface):
+        MainMenuScreen.draw_scene(surface, self.CREW)
         veil = _cached(("ink_veil",), lambda: _flat(INK))
         veil.set_alpha(235)
         surface.blit(veil, (0, 0))
@@ -8369,7 +8455,11 @@ class BoothGame(Game):
                 self._line(surface, part, 38, HUD.TEXT, x + 22, y + 40 + i * 40, 40, max_w=w - 44)
         for i, (name, score) in enumerate(rows):
             color = CREAM if i == 0 else HUD.TEXT
-            self._line(surface, str(i + 1), 38, MUTED, x + 22, y + i * 40, 40)
+            new = self.signed_time > 0 and rows[i] is self.signed
+            if new:
+                color = INK
+                pygame.draw.rect(surface, AMBER, (x + 8, y + i * 40 + 1, w - 16, 38))
+            self._line(surface, str(i + 1), 38, INK if new else MUTED, x + 22, y + i * 40, 40)
             self._line(surface, name, 38, color, x + 66, y + i * 40, 40)
             self._line(surface, f"{score:,}", 38, color, x + w - 22, y + i * 40, 40, 1)
 
@@ -8377,31 +8467,58 @@ class BoothGame(Game):
         if self.staff is not None:
             self._draw_staff(surface)
         elif self.state == GameState.ATTRACT:
-            MainMenuScreen.draw_scene(surface, CHARACTER_CLASSES)
+            MainMenuScreen.draw_scene(surface, self.CREW)
             self._draw_attract(surface)
         elif self.state == GameState.INITIALS:
             self._draw_initials(surface)
         elif self.state == GameState.GAME_OVER:
-            plate(surface, (88, 250, 400, 170), AMBER)
-            self._line(surface, t("score"), 38, HUD.TEXT, 288, 262, 50, 0.5)
-            self._line(surface, f"{self.final:,}", 96, AMBER, 288, 316, 90, 0.5, 360)
-            if self.game_over_screen.timer > 1.5:
-                draw_hint(surface, t("any_key"), 460, 288)
+            self._draw_end(surface)
         elif self.state == GameState.HELP:
-            draw_hint(surface, t("any_key"), HEIGHT - 32)
             if self.turn_left is not None:                                  # el reloj sigue corriendo: que se vea
-                write(surface, f"{t('time_label')}: {int(self.turn_left) // 60:02d}:{int(self.turn_left) % 60:02d}", 40, AMBER, WIDTH - 40, 20, 1)
-        elif self.state == GameState.PAUSED:
-            self.hud._draw_time(surface, self.time_remaining)
+                self._line(surface, self._clock(), 46, AMBER, WIDTH - 40, 24, 30, 1)
+            if self.turn_left is not None or self.opened >= 1.0:
+                self._call(surface, WIDTH // 2, 614, 0.5)
+        elif self.state in (GameState.PAUSED, GameState.INSTALLING):
+            self.hud._draw_time(surface, self.time_remaining)               # encima del velo
         elif self.notice > 0:
             headline(surface, t("level_complete"), 84, SIGNAL_GOOD, WIDTH // 2, 130, 0.5)
 
+    def _clock(self):
+        return f"{t('time_label')}: {int(self.turn_left) // 60:02d}:{int(self.turn_left) % 60:02d}"
+
+    def _call(self, surface, x, y, align=0.0):
+        """El llamado a tocar cualquier tecla (o botón, si lo último que se usó fue un control), latiendo despacio."""
+        txt = get_font(54).render(t("any_button" if self.pad_used else "any_key"), True, INK)
+        r = pygame.Rect(x - int((txt.get_width() + 40) * align), y, txt.get_width() + 40, 78)
+        k = 0 if Motion.reduced else 0.5 - 0.5 * math.cos(pygame.time.get_ticks() / 320.0)
+        pygame.draw.rect(surface, INK, r.inflate(8, 8))
+        pygame.draw.rect(surface, [int(a + (b - a) * k * 0.6) for a, b in zip(AMBER, (255, 240, 200))], r)
+        pygame.draw.rect(surface, (255, 232, 170), (r.x, r.y, r.w, 3))
+        self._line(surface, t("any_button" if self.pad_used else "any_key"), 54, INK, r.centerx, r.y, r.h, 0.5)
+
+    def _draw_end(self, surface):
+        """Fin del turno: si entró a la tabla se celebra; si no, queda la escena de conexión perdida."""
+        timer, x, y = self.game_over_screen.timer, 288, 250
+        if self.rank:
+            LevelCompleteScreen.draw_scene(surface, self.selected_char_class, timer)
+            x, y = 880, 320
+            headline(surface, f"#{self.rank} {t('today_rank')}", 170, AMBER, x, 130, 0.5, 660)
+            title = t(self.game_over_screen.title)
+            w = get_font(40).render(title, True, HUD.TEXT).get_width() + 36
+            plate(surface, (x - w // 2, 66, w, 48))
+            self._line(surface, title, 40, HUD.TEXT, x, 67, 48, 0.5)
+        plate(surface, (x - 200, y, 400, 170), AMBER, 255)
+        self._line(surface, t("score"), 38, HUD.TEXT, x, y + 12, 50, 0.5)
+        self._line(surface, f"{self.final:,}", 96, AMBER, x, y + 66, 90, 0.5, 360)
+        if timer > 1.5:
+            self._call(surface, x if self.rank else 88, y + 196, 0.5 if self.rank else 0)
+
     def _draw_attract(self, surface):
         x, y, w = 66, 234, 406
-        plate(surface, (x, y, w, 318))
+        plate(surface, (x, y, w, 266))
         self._line(surface, t("today_board"), 42, CREAM, x + 22, y + 6, 50, max_w=w - 44)
         self._draw_rows(surface, self.board.rows(), x, y + 56, w)
-        self._line(surface, t("any_key"), 34, HUD.TEXT, x + 22, y + 258, 52, max_w=w - 44)
+        self._call(surface, x, 538)
         plate(surface, (76, 656, 250, 44))
         for i, lang in enumerate(STRINGS):
             cx = 151 + i * 50
@@ -8438,13 +8555,24 @@ class BoothGame(Game):
             self._line(surface, t("board_unsaved"), 33, (255, 154, 140), x + w // 2, y + 312, 62, 0.5, w - 60)
         x, w, days = 747, 406, self._staff_days()                           # al lado, la tabla de cada día
         self._panel(surface, (x, y, w, 290))
-        self._line(surface, t("today_board") if self.staff_day == self.board.today() else self.staff_day,
+        self._line(surface, t("today_board") if self.staff_day == self.board.today() else self._day_name(self.staff_day),
                    42, CREAM, x + w // 2, y + 12, 50, 0.5, w - 100)
         if self.staff_day != days[0]:
             self._arrow(surface, x + 30, y + 37, -1, 0)
         if self.staff_day != days[-1]:
             self._arrow(surface, x + w - 30, y + 37, 1, 0)
         self._draw_rows(surface, self.board.rows(self.staff_day), x, y + 72, w)
+        arrows = (((0, -1), (0, 1)), "ENTER", ((-1, 0), (1, 0)), "ESC")     # pie: qué hace cada tecla
+        x = 107
+        for k, what in zip(arrows, t("staff_keys").split("|")):
+            if isinstance(k, str):
+                x = write(surface, k, 34, AMBER, x, 612).right + 12
+            else:
+                for d in k:
+                    self._arrow(surface, x + 9, 623, *d)
+                    x += 26
+                x += 4
+            x = write(surface, what, 34, HUD.TEXT, x, 612).right + 52
 
 
 def main():

@@ -47,6 +47,10 @@ def playing(**k):
     g = booth(**k)
     send(g, K.K_SPACE)
     assert g.state == S.HELP and g.turn_left is None, "una tecla empieza; la ayuda no gasta reloj"
+    send(g, K.K_SPACE)
+    run(g, 0.9)
+    send(g, K.K_SPACE)
+    assert g.state == S.HELP, "dos toques seguidos no se saltan la ayuda"
     run(g, 5)
     send(g, K.K_x)
     assert g.state == S.PLAYING and g.turn_left == 150
@@ -179,12 +183,20 @@ def check_board():
         g.final = 250
         g._after_turn()
         assert g.state == S.INITIALS and g.rank == 3 and json.load(open(B.BOOTH_FILE))[day[0]][2] == ["AAA", 250]
+        send(g, K.K_SPACE, K.K_RETURN, K.K_z)
+        run(g, 0.9)
+        send(g, K.K_RETURN)
+        assert g.state == S.INITIALS and g.entry[0] == "AAA" and g.cursor == 0, "recién abierta ignora las teclas"
+        run(g, 0.2)
         send(g, K.K_SPACE, K.K_UP, K.K_UP, K.K_DOWN, K.K_RIGHT, K.K_DOWN, K.K_RIGHT, K.K_7)   # solo flechas, y luego tecleada
         assert g.entry[0] == "B97", g.entry
         send(g, K.K_BACKSPACE, K.K_o)
         assert g.entry[0] == "BO7"
         day[0] = "2027-03-11"                                               # medianoche mientras firma
         send(g, K.K_RETURN)
+        assert g.signed is g.entry and g.signed_time == 8
+        run(g, 8.1)
+        assert g.signed_time < 0
         assert g.state == S.ATTRACT and not b.rows() and b.rows("2027-03-10")[2] == ["BO7", 250]
         g.render()
         b.add(10)
@@ -203,11 +215,17 @@ def check_board():
         assert g.staff_day == "2027-03-10"
         g.render()
         send(g, K.K_DOWN, K.K_RETURN)
-        assert g.staff_sure and g.staff_day == day[0] and g.board.rows()
+        assert g.staff_sure and g.staff_day == day[0] and g.board.rows(), "pedir borrar muestra primero la de hoy"
+        send(g, K.K_LEFT)                                                   # volver a otro día cancela; borrar regresa a hoy
+        assert not g.staff_sure and g.staff_day == "2027-03-10"
+        send(g, K.K_RETURN)
+        assert g.staff_sure and g.staff_day == day[0] and len(g.board.rows()) == 1 and len(g.board.rows("2027-03-10")) == 5
         send(g, K.K_DOWN, K.K_UP, K.K_RETURN)
         assert g.staff_sure and g.board.rows(), "moverse cancela el primer ENTER"
         send(g, K.K_RETURN)
         assert not g.board.rows() and list(json.load(open(B.BOOTH_FILE))) == ["2027-03-10"]
+        send(g, K.K_LEFT, K.K_RETURN)
+        assert not g.staff_sure and g.staff_day == day[0] and g.board.rows("2027-03-10"), "vacía no pide confirmar"
         send(g, K.K_UP, K.K_RETURN)
         assert g.staff is None and g.running
         # si no se puede escribir, el panel lo dice y el juego sigue
@@ -221,7 +239,7 @@ def check_board():
             os.replace = replace
     finally:
         B.BoothBoard.today = real
-    for bad in ('{"2027-03-1', "[]", "[1]", "null", '{"hoy": []}', '{"2027-03-10": [["ANA"]]}', '{"2027-03-10": [["ANA", "x"]]}'):
+    for bad in ('{"2027-03-1', "[]", "[1]", "null", '{"hoy": []}', '{"2027-13-01": []}', '{"2027-03-10": [["ANA"]]}', '{"2027-03-10": [["ANA", "x"]]}'):
         with open(B.BOOTH_FILE, "w") as f:
             f.write(bad)
         b = B.BoothBoard()
@@ -278,9 +296,11 @@ def check_pad():
     def press(b):
         post(pygame.JOYBUTTONDOWN, button=b)
         post(pygame.JOYBUTTONUP, button=b)
+    assert not g.pad_used
     press(5)
+    run(g, 1.1)
     press(0)
-    assert g.state == S.PLAYING
+    assert g.state == S.PLAYING and g.pad_used
     run(g, 1)
     x = g.player.x
     post(pygame.JOYAXISMOTION, axis=0, value=0.9)
@@ -300,6 +320,9 @@ def check_pad():
     g._end_turn("times_up")
     run(g, 2)
     press(0)
+    press(0)
+    assert g.state == S.INITIALS, "el botón de saltar no firma al abrirse"
+    run(g, 1.1)
     post(pygame.JOYHATMOTION, hat=0, value=(0, 1))
     post(pygame.JOYHATMOTION, hat=0, value=(0, 0))
     press(0)
@@ -313,13 +336,16 @@ def check_storage():
     stamp, opened = os.stat(B.SAVE_FILE).st_mtime_ns, []
     sys.addaudithook(lambda name, args: opened.append(str(args[0])) if name == "open" else None)
     g = booth()
-    send(g, K.K_RIGHT, K.K_SPACE, K.K_SPACE)
+    send(g, K.K_RIGHT, K.K_SPACE)
+    run(g, 1.1)
+    send(g, K.K_SPACE)
     g.player.score = 800
     g._complete_level()
     run(g, 1)
     g._end_turn("times_up")
     run(g, 7)
     assert g.state == S.INITIALS and not g.progression.completed_levels
+    run(g, 1.1)
     send(g, K.K_a, K.K_RETURN)
     assert not [p for p in opened if B.SAVE_FILE in p] and any(B.BOOTH_FILE in p for p in opened)
     assert open(B.SAVE_FILE).read() == OWNER and os.stat(B.SAVE_FILE).st_mtime_ns == stamp
@@ -351,7 +377,7 @@ def check_off():
             g._complete_level()
             assert g.state == S.LEVEL_COMPLETE and set(json.load(open(B.SAVE_FILE))["progression"]["completed_levels"]) == {"3", "4"}
             assert g.game_over_screen.options == ("retry", "main_menu") and g.pause_items == ("resume", "main_menu")
-            assert "help_fullscreen" in g.help_screen.rows
+            assert type(g.help_screen) is B.HelpScreen and g.hud.time_size == 28
             pygame.event.post(pygame.event.Event(pygame.QUIT))
             g.handle_events()
             assert not g.running and not os.path.exists(B.BOOTH_FILE)
@@ -403,14 +429,30 @@ def check_copy():
     """Los textos nuevos caben a su tamaño en los tres idiomas."""
     pygame.init()
     for lang, strings in B.STRINGS.items():
-        for key, size, room in (("today_board", 42, 306), ("any_key", 34, 362), ("initials", 36, 560), ("initials_hint", 30, 560),
+        for key, size, room in (("today_board", 42, 306), ("any_key", 54, 600), ("any_button", 54, 600), ("initials", 36, 560), ("initials_hint", 30, 560),
                                 ("staff_title", 50, 560), ("staff_back", 38, 552), ("staff_clear", 38, 552), ("staff_sure", 38, 552),
                                 ("staff_close", 38, 552), ("board_unsaved", 33, 560)):
             assert B.get_font(size).render(strings[key], True, B.WHITE).get_width() <= room, (lang, key)
+        B.current_language = lang
+        for month in range(1, 13):
+            name = B.BoothGame._day_name(f"2027-{month:02d}-09")
+            assert "9" in name and B.get_font(42).render(name, True, B.WHITE).get_width() <= 306, name
+    assert B.BoothGame._day_name("2027-03-10") == "10 de março"
+    B.current_language = "ES"
+
+
+def check_hud_score():
+    """El puntaje del HUD llega siempre al real, suba o baje."""
+    for start, real in ((0, 3450), (3439, 3450), (0, 5), (900, 0), (11, 0)):
+        hud = B.HUD()
+        hud.displayed_score = start
+        for _ in range(240):
+            hud.update(1 / 60, real)
+        assert hud.displayed_score == real, (start, real, hud.displayed_score)
 
 
 if __name__ == "__main__":
-    for check in (check_copy, check_clock, check_idle, check_board, check_exits, check_pad, check_storage, check_off,
+    for check in (check_copy, check_hud_score, check_clock, check_idle, check_board, check_exits, check_pad, check_storage, check_off,
                   check_process, check_monkey):
         check()
         print("OK", check.__name__, flush=True)
