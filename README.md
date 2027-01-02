@@ -98,6 +98,9 @@ tools/release_macos.sh --dry   # signed, nothing sent to Apple: build/final/BAND
 tools/release_macos.sh         # notarized and stapled:         build/final/BANDWIDTH-macos.dmg
 ```
 
+`DMG_NAME=<name>` writes `build/final/<name>.dmg` instead; a release that is already there is never overwritten.
+The DMG also carries the signed stand launcher (`bandwidth-stand.command`) and the staff instructions in its LEEME.
+
 It builds the committed HEAD for Apple Silicon, macOS 14 or newer. Needs python.org's Python 3.13, the Developer ID
 certificate in the keychain and, for the second form, the `mesquite` notarytool profile. Build pins are in
 [requirements-build.txt](requirements-build.txt); the first run creates `build/venv`, apart from your own venv.

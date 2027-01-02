@@ -3,7 +3,7 @@
 #
 # Exports the committed HEAD, builds BANDWIDTH.app with PyInstaller, signs it with Developer ID, has Apple
 # notarize it and writes build/final/BANDWIDTH-macos.dmg. --dry signs only: nothing is sent, and it writes
-# ...-macos-dry.dmg.
+# ...-macos-dry.dmg. DMG_NAME=<name> picks another file name; a notarized file is never overwritten.
 #
 # Needs python.org's Python 3.13 on Apple Silicon (PYTHON=/path/to/python3), the signing identity in the keychain
 # and, without --dry, the notarytool profile. The first run creates build/venv from requirements-build.txt.
@@ -17,6 +17,7 @@ IDENTITY=${SIGN_IDENTITY:-Developer ID Application: Mesquite Tech S.A. de C.V. (
 PROFILE=${NOTARY_PROFILE:-mesquite}
 PYTHON=${PYTHON:-/Library/Frameworks/Python.framework/Versions/3.13/bin/python3}
 VENV="$R/build/venv"  # build only; the game's own venv/ is never touched
+DMG_NAME=${DMG_NAME:-BANDWIDTH-macos}
 
 dry=
 case ${1:-} in
@@ -24,6 +25,8 @@ case ${1:-} in
 	--dry) dry=1 ;;
 	*) echo "usage: $0 [--dry]"; exit 2 ;;
 esac
+[ -n "$dry" ] || [ ! -e "$R/build/final/$DMG_NAME.dmg" ] || {
+	echo "build/final/$DMG_NAME.dmg exists and may be the one people are using: set DMG_NAME=<another name>"; exit 2; }
 [ -x "$PYTHON" ] || { echo "Python not found: set PYTHON=/path/to/python3 (python.org 3.13)"; exit 2; }
 [ -x "$VENV/bin/python" ] || "$PYTHON" -m venv "$VENV"
 "$VENV/bin/pip" install --quiet --disable-pip-version-check --only-binary=:all: -r "$R/requirements-build.txt"
@@ -77,6 +80,10 @@ if [ -z "$dry" ]; then
 fi
 
 cp -R "$W/src/LICENSE.md" "$W/src/LICENSE-EXCEPTION.md" "$W/src/THIRD-PARTY-NOTICES.txt" "$W/src/licenses" "$W/stage/"
+# The stand launcher. Signed (kept in extended attributes, which the DMG carries) so that notarizing the DMG
+# covers it too; Gatekeeper checks a downloaded script when it is double-clicked.
+cp "$W/src/booth/bandwidth-stand.command" "$W/stage/"
+codesign --force --timestamp --sign "$IDENTITY" "$W/stage/bandwidth-stand.command"
 cat >"$W/stage/LEEME.txt" <<'EOF'
 BAND//WIDTH (macOS 14 o más nuevo, Apple Silicon)
 
@@ -86,6 +93,35 @@ BAND//WIDTH (macOS 14 o más nuevo, Apple Silicon)
    Si ya jugabas antes, aquí continúa.
 
 Copyright 2026 Mesquite Tech S.A. de C.V. (Rigel Open Labs)
+STAND EN UNA FERIA (modo stand: la tabla de hoy, cualquier tecla, un turno de 150 segundos, iniciales)
+
+Preparar la Mac (una sola vez, antes de la feria)
+1. Arrastra BANDWIDTH y bandwidth-stand.command a Aplicaciones.
+2. Abre BANDWIDTH una vez con doble clic, acepta la pregunta de macOS y ciérralo.
+3. Haz la prueba completa de "Encender" y "Detener" en esa Mac antes de llevarla.
+
+Encender
+- Doble clic en bandwidth-stand.command (en Aplicaciones). Se abre una ventana de Terminal y el juego a
+  pantalla completa. No cierres la ventana de Terminal: mientras esté abierta, la pantalla no se duerme.
+- Si macOS no deja abrirlo: Ajustes del Sistema > Privacidad y seguridad > "Abrir de todos modos".
+- Idioma: español. Un visitante puede cambiarlo en la pantalla inicial con las flechas izquierda y derecha.
+- Tras 30 segundos sin tocar nada, regresa solo a la tabla. F, F11 y Cmd+Q no hacen nada.
+
+Panel del personal
+- Mantén Control + Shift + B durante 2 segundos.
+- Flechas arriba y abajo y ENTER: "Volver al juego", "Borrar la tabla de hoy" (pide ENTER dos veces),
+  "Cerrar el juego". Flechas izquierda y derecha: tablas de días anteriores. ESC cierra el panel.
+
+Detener
+- En el panel, "Cerrar el juego". El lanzador también se detiene.
+- Si el juego se cierra de otra forma, se vuelve a abrir en 5 segundos. Para evitarlo, presiona cualquier
+  tecla en la ventana de Terminal.
+
+Dónde se guardan las tablas
+- En el archivo bandwidth_booth.json de la carpeta de usuario: los 5 mejores de cada día. Cópialo si quieres
+  conservarlas. El modo stand nunca abre tu partida (bandwidth_save.json).
+- El control (gamepad) no se ha probado todavía con un control físico.
+
 Gratis para uso no comercial: LICENSE.md
 Permiso adicional para las bibliotecas LGPL: LICENSE-EXCEPTION.md
 Avisos de terceros: THIRD-PARTY-NOTICES.txt y la carpeta licenses
@@ -100,7 +136,7 @@ USAR TU PROPIA VERSIÓN DE UNA BIBLIOTECA LGPL (solo para uso propio)
 EOF
 ln -s /Applications "$W/stage/Applications"
 
-dmg="$W/BANDWIDTH-macos${dry:+-dry}.dmg"
+dmg="$W/$DMG_NAME${dry:+-dry}.dmg"
 hdiutil create -quiet -volname "BANDWIDTH" -srcfolder "$W/stage" -format UDZO "$dmg"
 codesign --timestamp --sign "$IDENTITY" "$dmg"
 if [ -z "$dry" ]; then
@@ -116,11 +152,14 @@ shipped="$W/mnt/BANDWIDTH.app"
 codesign --verify --deep --strict "$shipped"
 codesign --verify --strict --verbose=2 "$dmg"
 lipo "$shipped/Contents/MacOS/BANDWIDTH" -verify_arch arm64
+[ -x "$W/mnt/bandwidth-stand.command" ]
+codesign --verify --strict "$W/mnt/bandwidth-stand.command"
 if [ -z "$dry" ]; then
 	spctl -a -vv "$shipped"
 	spctl -a -t open --context context:primary-signature -vv "$dmg"
 	xcrun stapler validate "$shipped"
 	xcrun stapler validate "$dmg"
+	codesign -vvvv -R="notarized" --check-notarization "$W/mnt/bandwidth-stand.command"
 fi
 hdiutil detach -quiet "$W/mnt"
 mounted=
