@@ -70,10 +70,10 @@ def fit_text(text, size, color, max_w):
         surf = get_font(size).render(text, True, color)
     return surf
 
-def draw_hint(surface, text, center_y):
+def draw_hint(surface, text, center_y, center_x=None):
     """Centered hint on a dark backing, readable over any background."""
     txt = get_font(30).render(text, True, HUD.TEXT)
-    box = txt.get_rect(center=(WIDTH // 2, center_y)).inflate(28, 16)
+    box = txt.get_rect(center=(center_x or WIDTH // 2, center_y)).inflate(28, 16)
     back = pygame.Surface(box.size, pygame.SRCALPHA)
     back.fill((0x1A, 0x1A, 0x2E, 204))
     surface.blit(back, box)
@@ -3407,7 +3407,7 @@ class SpeechBubble:
         if not self.visible:
             return
         if self.font is None:
-            self.font = get_font(20)
+            self.font = get_font(24)
         sx, sy = camera.world_to_screen(self.speaker_x, self.speaker_y)
         text_surface = self.font.render(self.text, True, WHITE)
         tw = text_surface.get_width()
@@ -5277,7 +5277,7 @@ def exit_door(is_open):
         PEN.rect(s, CREAM, (14, 119, 72, 5))                                # umbral claro: separa la puerta de la losa
         PEN.rect(s, INK, (8, 12, 84, 26))
         PEN.rect(s, SIGNAL_GOOD if is_open else (150, 154, 176), (10, 14, 80, 22))
-        txt = fit_text(t("exit"), 25 * SS, INK, 72 * SS)
+        txt = fit_text(t("exit"), (23 if current_language == "PT" else 25) * SS, INK, 72 * SS)
         s.blit(txt, txt.get_rect(center=(50 * SS, 25.5 * SS)))
     return _cached(("exit", is_open, t("exit")), lambda: ink_sprite(paint, 100, 130))
 
@@ -6040,7 +6040,7 @@ class CityMapScreen:
         (-74.1, 4.7), (-58.6, -34.0), (-80.6, 26.0),
         (-106.0, -14.0),
     ]
-    LABELS = [(16, -9, 0), (16, 0, 0), (-16, -4, 1), (-6, -36, 0.5), (-18, 2, 1), (16, -9, 0), (-18, -9, 1), (18, -9, 0), (18, -9, 0), (0, 22, 0.5)]
+    LABELS = [(16, -9, 0), (-16, 8, 1), (-16, -4, 1), (-6, -36, 0.5), (-18, 2, 1), (16, -9, 0), (-18, -9, 1), (18, -14, 0), (18, -9, 0), (0, 22, 0.5)]
     COAST = [(-129, 56), (-124.5, 47), (-124, 41), (-122.6, 37.5), (-120.7, 34.6), (-117.3, 32.6), (-116, 30.3), (-114.4, 28), (-112.3, 26), (-109.9, 23), (-110.8, 25),
              (-112.8, 28.4), (-114.7, 31.4), (-112.6, 29.8), (-110, 27), (-107.6, 24.8), (-105.6, 22), (-105.4, 20.2), (-103.6, 18.4), (-100, 16.9), (-96.5, 15.8), (-94.6, 16.2),
              (-92.2, 14.6), (-88, 13.2), (-86, 11.2), (-84, 9), (-82, 8.2), (-80, 7.4), (-78.6, 8.6), (-77.5, 7.2), (-77.2, 4.2), (-79, 1.6), (-80.3, -1.5), (-81.2, -4.8),
@@ -6177,7 +6177,7 @@ class CityMapScreen:
             dx, dy, align = self.LABELS[i]
             if i == self.selected:                                          # deja libre el anillo
                 dx, dy = dx + (1 - 2 * align) * 18, dy + (14 if dy > 10 else -14 if dy < -10 else 0)
-            txt = get_font(24 if i == self.selected else 21).render(t(CITY_DATA[i]["name_key"]), True,
+            txt = get_font(31 if i == self.selected else 28).render(t(CITY_DATA[i]["name_key"]), True,
                                                                     INK if i == self.selected else HUD.TEXT if state else MUTED)
             box = txt.get_rect(topleft=(pos[0] + int(dx - txt.get_width() * align), pos[1] + dy)).inflate(10, 6)
             pygame.draw.rect(surface, INK, box.inflate(4, 4) if i == self.selected else box)
@@ -6188,7 +6188,7 @@ class CityMapScreen:
                 pygame.draw.circle(surface, WHITE, pos, r, 3)
             surface.blit(txt, (box.x + 5, box.y + 3))
         self._draw_panel(surface, levels[self.selected], max_level)
-        draw_hint(surface, t("map_hint"), HEIGHT - 30)
+        draw_hint(surface, t("map_hint"), HEIGHT - 30, 440)                   # centrado en el mapa, sin tocar el panel
 
     @staticmethod
     def _small_lock():
