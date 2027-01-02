@@ -5765,7 +5765,7 @@ class BootScreen:
     BOOT_LINES = {
         "EN": [
             "========================================",
-            "  BAND//WIDTH  v2.7.0",
+            "  BAND//WIDTH  v2.7.1",
             "  A WISP Telecom Platformer Runner",
             "========================================",
             "  (c) 2026 BAND//WIDTH",
@@ -5785,7 +5785,7 @@ class BootScreen:
         ],
         "ES": [
             "========================================",
-            "  BAND//WIDTH  v2.7.0",
+            "  BAND//WIDTH  v2.7.1",
             "  Un juego de plataformas y telecom WISP",
             "========================================",
             "  (c) 2026 BAND//WIDTH",
@@ -5805,7 +5805,7 @@ class BootScreen:
         ],
         "PT": [
             "========================================",
-            "  BAND//WIDTH  v2.7.0",
+            "  BAND//WIDTH  v2.7.1",
             "  Um jogo de plataforma e telecom WISP",
             "========================================",
             "  (c) 2026 BAND//WIDTH",

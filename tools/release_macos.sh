@@ -165,6 +165,14 @@ fi
 hdiutil detach -quiet "$W/mnt"
 mounted=
 
+# The final proof, on what is about to be handed out. A failure keeps the accepted DMG, under a name nobody ships.
+if [ -z "$dry" ] && ! "$VENV/bin/python" -B "$W/src/tools/check_app.py" --released "$dmg"; then
+	mkdir -p "$R/build/final"
+	mv -f "$dmg" "$R/build/final/$DMG_NAME-UNVERIFIED.dmg"
+	echo "FINAL CHECK FAILED: do not hand out build/final/$DMG_NAME-UNVERIFIED.dmg"
+	exit 1
+fi
+
 mkdir -p "$R/build/final"
 out="$R/build/final/${dmg##*/}"
 mv -f "$dmg" "$out"

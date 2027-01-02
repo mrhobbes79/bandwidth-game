@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Checks a built BANDWIDTH.app.   usage: build/venv/bin/python tools/check_app.py <app> [--window]
+                                         build/venv/bin/python tools/check_app.py --released <notarized dmg>
 
 Static: what is inside (no GPL font, every binary named in the notices, no personal paths).
 Run: the shipped executable, on a copy, from a path with spaces, with a throwaway HOME: once as a player starts
@@ -8,6 +9,9 @@ silently mute. The probe is appended to the COPY's pygame/__init__.py (pygame sh
 is in the app that is distributed. The copy is then signed again under its own identifier: macOS calls an edited
 app "damaged" in front of whoever is at the screen, so nothing with a broken seal is ever launched.
 Video is off unless --window is given. Run it before notarizing, never on a notarized app.
+
+Released: the final proof, on the notarized DMG. A copy quarantined as a browser would is only assessed; the
+untouched app is run without quarantine, with no window and no sound. Nothing here can raise a dialog.
 """
 import hashlib
 import json
@@ -15,10 +19,14 @@ import marshal
 import os
 import plistlib
 import pwd
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import types
+import uuid
 import zipfile
 
 MACHO = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
@@ -364,7 +372,108 @@ def check_run(app, window):
         assert sorted(files(copy)) == before, "the app wrote inside its own bundle: that breaks its signature"
 
 
+def listing(app):
+    """Every entry of a bundle with what it holds, to tell whether two bundles are byte for byte the same."""
+    out = []
+    for root, dirs, names in os.walk(app):
+        for name in dirs + names:
+            path = os.path.join(root, name)
+            held = (os.readlink(path) if os.path.islink(path) else
+                    hashlib.sha256(read(path)).hexdigest() if os.path.isfile(path) else "folder")
+            out.append((os.path.relpath(path, app), held))
+    return sorted(out)
+
+
+def quarantine(path):
+    mark = f"0083;{int(time.time()):x};Safari;{str(uuid.uuid4()).upper()}"       # what a browser download carries
+    subprocess.run(["xattr", "-r", "-s", "-w", "com.apple.quarantine", mark, path], check=True)
+
+
+def gatekeeper(path, *kind):
+    """Gatekeeper accepts it as notarized and its ticket is stapled. Assesses only."""
+    got = subprocess.run(["spctl", "-a", "-vv", *kind, path], capture_output=True, text=True)
+    assert got.returncode == 0 and "source=Notarized Developer ID" in got.stderr, f"refused: {got.stderr}"
+    subprocess.run(["xcrun", "stapler", "validate", "-q", path], check=True)
+
+
+def run_intact(app, home, args):
+    """Start the untouched app with no window and no sound, see it stay up, ask it to stop. Its exit code."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env |= {"HOME": home, "SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
+    game = subprocess.Popen([f"{app}/Contents/MacOS/BANDWIDTH", *args], env=env, cwd="/", stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, text=True)
+    try:
+        try:
+            game.wait(8)
+        except subprocess.TimeoutExpired:
+            game.terminate()
+            game.communicate(timeout=20)
+            return game.returncode
+        raise AssertionError(f"closed by itself ({game.returncode}): {game.stderr.read()[-2000:]}")
+    finally:
+        if game.poll() is None:
+            game.kill()
+
+
+def owner_files():
+    """The real save and board of whoever runs this: hash, or None when there is none."""
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    return [hashlib.sha256(read(p)).hexdigest() if os.path.exists(p) else None
+            for p in (f"{home}/bandwidth_save.json", f"{home}/bandwidth_booth.json")]
+
+
+def check_released(dmg):
+    mine, start = owner_files(), time.strftime("%Y-%m-%d %H:%M:%S")
+    with tempfile.TemporaryDirectory(prefix="bw-released-") as tmp:
+        tmp = os.path.realpath(tmp)
+        download, mnt, home = f"{tmp}/download.dmg", f"{tmp}/mnt", f"{tmp}/home"
+        copy = f"{tmp}/Descargas de prueba/BANDWIDTH.app"
+        shutil.copyfile(dmg, download)
+        quarantine(download)
+        subprocess.run(["codesign", "--verify", "--strict", download], check=True)
+        gatekeeper(download, "-t", "open", "--context", "context:primary-signature")
+        print("OK quarantined DMG: notarized and stapled")
+
+        os.makedirs(mnt)
+        subprocess.run(["hdiutil", "attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mnt, dmg], check=True)
+        try:
+            subprocess.run(["ditto", f"{mnt}/BANDWIDTH.app", copy], check=True)
+            shipped = listing(f"{mnt}/BANDWIDTH.app")
+        finally:
+            subprocess.run(["hdiutil", "detach", "-quiet", mnt], check=True)
+        assert listing(copy) == shipped, "the copy differs from the app in the DMG"
+        check_static(copy, f"{copy}/Contents/MacOS/BANDWIDTH")
+
+        def downloaded():
+            quarantine(copy)
+            subprocess.run(["codesign", "--verify", "--deep", "--strict", copy], check=True)
+            gatekeeper(copy)
+        downloaded()
+        subprocess.run(["xattr", "-r", "-s", "-d", "com.apple.quarantine", copy], check=True)
+        os.makedirs(home)
+        with open(f"{home}/bandwidth_save.json", "w") as f:
+            json.dump(OLD_SAVE, f)
+        assert run_intact(copy, home, []) == 0, "the game did not quit cleanly"
+        # the stand ignores a polite QUIT on purpose; kill must close it with an error, so the launcher reopens it
+        assert run_intact(copy, home, ["--booth"]) == -signal.SIGTERM, "--booth did not stay up until killed"
+        with open(f"{home}/bandwidth_save.json") as f:
+            assert json.load(f) == OLD_SAVE and os.listdir(home) == ["bandwidth_save.json"], os.listdir(home)
+        assert listing(copy) == shipped, "running the app changed its bundle"
+        downloaded()
+        print(f"OK quarantined app accepted before and after two runs (player, --booth); {len(shipped)} entries unchanged")
+
+    log = subprocess.run(["log", "show", "--start", start, "--style", "compact", "--predicate",
+                          'process == "syspolicyd" AND category == "exec"'], capture_output=True, text=True, check=True)
+    prompts = [l for l in log.stdout.splitlines() if "Prompt shown" in l and "com.rigelopenlabs.bandwidth" in l]
+    assert not prompts, f"Gatekeeper showed a dialog: {prompts}"
+    assert owner_files() == mine, "the real save or board of this account changed during the check"
+    print("OK no Gatekeeper prompt; the real save and board are untouched")
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--released":
+        check_released(os.path.abspath(sys.argv[2]))
+        sys.exit()
     app = os.path.abspath(sys.argv[1])
     check_static(app, f"{app}/Contents/MacOS/BANDWIDTH")
     check_run(app, "--window" in sys.argv[2:])
