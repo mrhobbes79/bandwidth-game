@@ -284,7 +284,7 @@ def signed_probe_copy(app, tmp):
     if os.path.exists(f"{copy}/Contents/CodeResources"):             # a notarization ticket is not the copy's
         os.remove(f"{copy}/Contents/CodeResources")
     with open(f"{copy}/Contents/Resources/pygame/__init__.py", "a", encoding="utf-8") as f:
-        f.write(PROBE + '_bw_probe(os.environ["BW_PROBE_OUT"])\n')
+        f.write(PROBE + '_bw_probe(__import__("os").environ["BW_PROBE_OUT"])\n')    # pygame deletes its own "os"
     info = subprocess.run(["codesign", "-dvv", app], capture_output=True, text=True).stderr
     identity = next((line[10:] for line in info.splitlines() if line.startswith("Authority=")), "-")
     sign = ["codesign", "--force", "--timestamp=none", "--sign", identity]
