@@ -99,7 +99,8 @@ tools/release_macos.sh         # notarized and stapled:         build/final/BAND
 ```
 
 `DMG_NAME=<name>` writes `build/final/<name>.dmg` instead; a release that is already there is never overwritten.
-The DMG also carries the signed stand launcher (`bandwidth-stand.command`) and the staff instructions in its LEEME.
+The DMG also carries the stand launcher (`bandwidth-stand.command`) and the staff instructions in its LEEME. The
+launcher is blocked once after download (Apple notarizes the app, not shell scripts); the LEEME says how to allow it.
 
 It builds the committed HEAD for Apple Silicon, macOS 14 or newer. Needs python.org's Python 3.13, the Developer ID
 certificate in the keychain and, for the second form, the `mesquite` notarytool profile. Build pins are in

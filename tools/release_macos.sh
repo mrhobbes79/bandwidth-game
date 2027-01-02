@@ -80,10 +80,9 @@ if [ -z "$dry" ]; then
 fi
 
 cp -R "$W/src/LICENSE.md" "$W/src/LICENSE-EXCEPTION.md" "$W/src/THIRD-PARTY-NOTICES.txt" "$W/src/licenses" "$W/stage/"
-# The stand launcher. Signed (kept in extended attributes, which the DMG carries) so that notarizing the DMG
-# covers it too; Gatekeeper checks a downloaded script when it is double-clicked.
+# The stand launcher. Not signed: Apple's notary issues no ticket for a shell script, so a downloaded copy is
+# blocked once either way. The LEEME tells the staff how to allow it.
 cp "$W/src/booth/bandwidth-stand.command" "$W/stage/"
-codesign --force --timestamp --sign "$IDENTITY" "$W/stage/bandwidth-stand.command"
 cat >"$W/stage/LEEME.txt" <<'EOF'
 BAND//WIDTH (macOS 14 o más nuevo, Apple Silicon)
 
@@ -98,12 +97,16 @@ STAND EN UNA FERIA (modo stand: la tabla de hoy, cualquier tecla, un turno de 15
 Preparar la Mac (una sola vez, antes de la feria)
 1. Arrastra BANDWIDTH y bandwidth-stand.command a Aplicaciones.
 2. Abre BANDWIDTH una vez con doble clic, acepta la pregunta de macOS y ciérralo.
-3. Haz la prueba completa de "Encender" y "Detener" en esa Mac antes de llevarla.
+3. Haz doble clic en bandwidth-stand.command. macOS lo va a bloquear una vez porque no puede verificar este
+   tipo de archivo. Cierra el aviso con "Listo" u "OK". NO elijas "Mover a la papelera".
+4. Abre Ajustes del Sistema > Privacidad y seguridad, baja hasta el aviso de bandwidth-stand.command,
+   presiona "Abrir de todos modos" y confirma. Desde entonces abre con doble clic.
+   (Otra forma, en Terminal: xattr -d com.apple.quarantine /Applications/bandwidth-stand.command)
+5. Haz la prueba completa de "Encender" y "Detener" en esa Mac antes de llevarla.
 
 Encender
 - Doble clic en bandwidth-stand.command (en Aplicaciones). Se abre una ventana de Terminal y el juego a
   pantalla completa. No cierres la ventana de Terminal: mientras esté abierta, la pantalla no se duerme.
-- Si macOS no deja abrirlo: Ajustes del Sistema > Privacidad y seguridad > "Abrir de todos modos".
 - Idioma: español. Un visitante puede cambiarlo en la pantalla inicial con las flechas izquierda y derecha.
 - Tras 30 segundos sin tocar nada, regresa solo a la tabla. F, F11 y Cmd+Q no hacen nada.
 
@@ -153,13 +156,11 @@ codesign --verify --deep --strict "$shipped"
 codesign --verify --strict --verbose=2 "$dmg"
 lipo "$shipped/Contents/MacOS/BANDWIDTH" -verify_arch arm64
 [ -x "$W/mnt/bandwidth-stand.command" ]
-codesign --verify --strict "$W/mnt/bandwidth-stand.command"
 if [ -z "$dry" ]; then
 	spctl -a -vv "$shipped"
 	spctl -a -t open --context context:primary-signature -vv "$dmg"
 	xcrun stapler validate "$shipped"
 	xcrun stapler validate "$dmg"
-	codesign -vvvv -R="notarized" --check-notarization "$W/mnt/bandwidth-stand.command"
 fi
 hdiutil detach -quiet "$W/mnt"
 mounted=
